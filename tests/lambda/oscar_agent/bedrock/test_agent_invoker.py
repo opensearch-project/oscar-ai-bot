@@ -1,229 +1,127 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for BedrockAgentCore."""
+"""Tests for BedrockAgentCore (AgentCore runtime invocation)."""
 
+import io
+import json
 from unittest.mock import Mock, patch
 
 import pytest
 from botocore.exceptions import ClientError
 
+RUNTIME_ARN = "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/oscar_dev-abc123"
+
+
+def _reply(body, session_id="session-" + "a" * 32):
+    return {"response": io.BytesIO(json.dumps(body).encode()), "runtimeSessionId": session_id}
+
 
 @pytest.fixture
-def agent_core():
-    """Create a BedrockAgentCore with mocked config and boto3 client."""
+def make_core():
+    """Build a BedrockAgentCore with mocked config and boto3; returns (core, client, boto3_mock)."""
     with patch('bedrock.agent_invoker.config') as mock_config, \
          patch('bedrock.agent_invoker.boto3') as mock_boto3:
         mock_config.region = 'us-east-1'
-        mock_config.oscar_privileged_bedrock_agent_id = 'priv-agent'
-        mock_config.oscar_privileged_bedrock_agent_alias_id = 'priv-alias'
-        mock_config.oscar_limited_bedrock_agent_id = 'ltd-agent'
-        mock_config.oscar_limited_bedrock_agent_alias_id = 'ltd-alias'
-        mock_config.agent_timeout = 90
-        mock_config.agent_max_retries = 2
+        mock_config.timeout_threshold = 180
         mock_config.log_query_preview_length = 100
 
-        mock_client = Mock()
-        mock_boto3.client.return_value = mock_client
-
-        from bedrock.agent_invoker import BedrockAgentCore
-        core = BedrockAgentCore(region='us-east-1')
-        core.client = mock_client
-        yield core, mock_client
-
-
-class TestCreateAgentRequest:
-
-    def test_privileged_uses_privileged_ids(self, agent_core):
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=True)
-        assert req['agentId'] == 'priv-agent'
-        assert req['agentAliasId'] == 'priv-alias'
-
-    def test_limited_uses_limited_ids(self, agent_core):
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=False)
-        assert req['agentId'] == 'ltd-agent'
-        assert req['agentAliasId'] == 'ltd-alias'
-
-    def test_session_id_passthrough(self, agent_core):
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=True, session_id='my-session')
-        assert req['sessionId'] == 'my-session'
-
-    def test_session_id_generated_when_none(self, agent_core):
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=True)
-        assert req['sessionId'].startswith('session-')
-        assert len(req['sessionId']) == len('session-') + 32  # uuid4 hex is 32 chars
-
-    def test_generated_session_ids_are_unique(self, agent_core):
-        core, _ = agent_core
-        ids = {core.create_agent_request('hello', privilege=True)['sessionId'] for _ in range(100)}
-        assert len(ids) == 100
-
-    def test_enable_trace_always_true(self, agent_core):
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=True)
-        assert req['enableTrace'] is True
-
-    def test_input_text_matches_query(self, agent_core):
-        core, _ = agent_core
-        req = core.create_agent_request('what is opensearch?', privilege=True)
-        assert req['inputText'] == 'what is opensearch?'
+        def _make(runtime_arn=RUNTIME_ARN):
+            mock_config.oscar_agentcore_runtime_arn = runtime_arn
+            client = Mock()
+            mock_boto3.client.return_value = client
+            from bedrock.agent_invoker import BedrockAgentCore
+            return BedrockAgentCore(region='us-east-1'), client, mock_boto3
+        yield _make
 
 
-class TestSessionAttributeInjection:
-    """Validates Property 4: Session attribute injection correctness.
+class TestClientSettings:
 
-    For any invocation of create_agent_request(query, privilege, session_id):
-    - If privilege is True, the request SHALL contain access_tier == "privileged"
-    - If privilege is False, the request SHALL contain access_tier == "limited"
+    def test_waits_as_long_as_the_bot_and_never_retries(self, make_core):
+        _, _, mock_boto3 = make_core()
+        args, kwargs = mock_boto3.client.call_args
+        assert args == ('bedrock-agentcore',)
+        boto_config = kwargs['config']
+        assert boto_config.read_timeout == 180
+        assert boto_config.retries == {'total_max_attempts': 1, 'mode': 'standard'}
 
-    _Requirements: 5.1, 5.2_
-    """
 
-    def test_privilege_true_sets_access_tier_privileged(self, agent_core):
-        """privilege=True produces access_tier: 'privileged' in sessionState."""
-        core, _ = agent_core
-        req = core.create_agent_request('show CVEs', privilege=True)
-        assert req['sessionState']['sessionAttributes']['access_tier'] == 'privileged'
+class TestPayload:
 
-    def test_privilege_false_sets_access_tier_limited(self, agent_core):
-        """privilege=False produces access_tier: 'limited' in sessionState."""
-        core, _ = agent_core
-        req = core.create_agent_request('show CVEs', privilege=False)
-        assert req['sessionState']['sessionAttributes']['access_tier'] == 'limited'
+    def test_tier_and_identity_are_sent(self, make_core):
+        core, _, _ = make_core()
+        payload = core.create_payload('q', True, {'requester_user_id': 'U1'})
+        assert payload == {'prompt': 'q', 'session_attributes': {'requester_user_id': 'U1',
+                                                                 'access_tier': 'privileged'}}
+        assert core.create_payload('q', False)['session_attributes'] == {'access_tier': 'limited'}
 
-    def test_session_state_structure_present(self, agent_core):
-        """Request always contains sessionState.sessionAttributes dict."""
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=True)
-        assert 'sessionState' in req
-        assert 'sessionAttributes' in req['sessionState']
-        assert isinstance(req['sessionState']['sessionAttributes'], dict)
+    def test_session_attributes_cannot_override_the_tier(self, make_core):
+        core, _, _ = make_core()
+        payload = core.create_payload('q', False, {'access_tier': 'privileged'})
+        assert payload['session_attributes']['access_tier'] == 'limited'
 
-    def test_privileged_preserves_other_request_fields(self, agent_core):
-        """Session attribute injection does not break other request fields."""
-        core, _ = agent_core
-        req = core.create_agent_request('test query', privilege=True, session_id='sess-123')
-        assert req['agentId'] == 'priv-agent'
-        assert req['agentAliasId'] == 'priv-alias'
-        assert req['inputText'] == 'test query'
-        assert req['sessionId'] == 'sess-123'
-        assert req['enableTrace'] is True
-        assert req['sessionState']['sessionAttributes']['access_tier'] == 'privileged'
 
-    def test_limited_preserves_other_request_fields(self, agent_core):
-        """Session attribute injection does not break other request fields."""
-        core, _ = agent_core
-        req = core.create_agent_request('test query', privilege=False, session_id='sess-456')
-        assert req['agentId'] == 'ltd-agent'
-        assert req['agentAliasId'] == 'ltd-alias'
-        assert req['inputText'] == 'test query'
-        assert req['sessionId'] == 'sess-456'
-        assert req['enableTrace'] is True
-        assert req['sessionState']['sessionAttributes']['access_tier'] == 'limited'
+class TestSessionId:
 
-    def test_access_tier_is_only_session_attribute(self, agent_core):
-        """Only access_tier is set in sessionAttributes (no extra keys)."""
-        core, _ = agent_core
-        req = core.create_agent_request('hello', privilege=True)
-        assert req['sessionState']['sessionAttributes'] == {'access_tier': 'privileged'}
+    def test_long_ids_are_kept(self, make_core):
+        core, _, _ = make_core()
+        sid = "session-" + "b" * 32
+        assert core.runtime_session_id(sid) == sid
 
-        req = core.create_agent_request('hello', privilege=False)
-        assert req['sessionState']['sessionAttributes'] == {'access_tier': 'limited'}
+    def test_short_ids_are_lengthened_stably(self, make_core):
+        core, _, _ = make_core()
+        first, second = core.runtime_session_id("short"), core.runtime_session_id("short")
+        assert first == second and len(first) >= 33
+
+    def test_missing_ids_get_a_new_unique_one(self, make_core):
+        core, _, _ = make_core()
+        a, b = core.runtime_session_id(None), core.runtime_session_id(None)
+        assert a != b and len(a) >= 33
 
 
 class TestInvokeAgent:
 
-    def test_returns_assembled_text(self, agent_core):
-        core, mock_client = agent_core
-        mock_client.invoke_agent.return_value = {
-            'completion': [
-                {'chunk': {'bytes': b'Hello '}},
-                {'chunk': {'bytes': b'world'}},
-            ],
-            'sessionId': 'sess-1',
-        }
-        text, session_id, saw_trace_confirmation = core.invoke_agent('hi', privilege=True)
-        assert text == 'Hello world'
-        assert session_id == 'sess-1'
-        assert saw_trace_confirmation is False
+    def test_round_trip(self, make_core):
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.return_value = _reply({'text': ' hi ', 'needs_confirmation': False})
+        text, session_id, needs_confirmation = core.invoke_agent('q', True, "session-" + "c" * 32, {'u': '1'})
+        assert (text, needs_confirmation) == ('hi', False)
+        assert session_id == "session-" + "a" * 32
+        call = client.invoke_agent_runtime.call_args.kwargs
+        assert call['agentRuntimeArn'] == RUNTIME_ARN
+        assert call['qualifier'] == 'LIVE'
+        assert call['runtimeSessionId'] == "session-" + "c" * 32
+        assert json.loads(call['payload'])['session_attributes'] == {'u': '1', 'access_tier': 'privileged'}
 
-    def test_session_id_from_top_level(self, agent_core):
-        """Top-level sessionId takes precedence."""
-        core, mock_client = agent_core
-        mock_client.invoke_agent.return_value = {
-            'completion': [{'chunk': {'bytes': b'response'}}],
-            'sessionId': 'top-level-sess',
-        }
-        _, session_id, _ = core.invoke_agent('hi', privilege=True)
-        assert session_id == 'top-level-sess'
+    def test_confirmation_flag_is_returned(self, make_core):
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.return_value = _reply({'text': 'ok', 'needs_confirmation': True})
+        assert core.invoke_agent('q', True)[2] is True
 
-    def test_session_id_from_request_when_not_in_response(self, agent_core):
-        """Falls back to request session_id when response has none."""
-        core, mock_client = agent_core
-        mock_client.invoke_agent.return_value = {
-            'completion': [{'chunk': {'bytes': b'response'}}],
-        }
-        _, session_id, _ = core.invoke_agent('hi', privilege=True, session_id='req-sess')
-        assert session_id == 'req-sess'
+    def test_missing_runtime_arn_means_not_ready(self, make_core):
+        from bedrock.agent_invoker import RuntimeNotReadyError
+        core, client, _ = make_core(runtime_arn=None)
+        with pytest.raises(RuntimeNotReadyError):
+            core.invoke_agent('q', True)
+        client.invoke_agent_runtime.assert_not_called()
 
-    def test_client_error_reraised(self, agent_core):
-        core, mock_client = agent_core
-        mock_client.invoke_agent.side_effect = ClientError(
-            {'Error': {'Code': 'ThrottlingException', 'Message': 'Rate exceeded'}},
-            'InvokeAgent',
-        )
+    def test_runtime_not_found_means_not_ready(self, make_core):
+        from bedrock.agent_invoker import RuntimeNotReadyError
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.side_effect = ClientError(
+            {'Error': {'Code': 'ResourceNotFoundException', 'Message': 'no runtime'}}, 'InvokeAgentRuntime')
+        with pytest.raises(RuntimeNotReadyError):
+            core.invoke_agent('q', True)
+
+    def test_other_client_errors_are_reraised(self, make_core):
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.side_effect = ClientError(
+            {'Error': {'Code': 'ThrottlingException', 'Message': 'slow down'}}, 'InvokeAgentRuntime')
         with pytest.raises(ClientError):
-            core.invoke_agent('hi', privilege=True)
+            core.invoke_agent('q', True)
 
-    def test_generic_exception_reraised(self, agent_core):
-        core, mock_client = agent_core
-        mock_client.invoke_agent.side_effect = RuntimeError('unexpected')
-        with pytest.raises(RuntimeError):
-            core.invoke_agent('hi', privilege=True)
-
-    def test_empty_completion_returns_empty_string(self, agent_core):
-        core, mock_client = agent_core
-        mock_client.invoke_agent.return_value = {
-            'completion': [],
-            'sessionId': 'sess',
-        }
-        text, _, _ = core.invoke_agent('hi', privilege=True, session_id='sess')
-        assert text == ''
-
-    def test_approval_rejection_detected_from_action_group_trace(self, agent_core):
-        """[CONFIRMATION_REQUIRED] in actionGroupInvocationOutput trace sets saw_confirmation_in_trace."""
-        core, mock_client = agent_core
-        mock_client.invoke_agent.return_value = {
-            'completion': [
-                {'trace': {'trace': {'orchestrationTrace': {'observation': {
-                    'actionGroupInvocationOutput': {
-                        'text': 'SECURITY ERROR: Self-approval is not permitted. [CONFIRMATION_REQUIRED]'
-                    }
-                }}}}},
-                {'chunk': {'bytes': b'You cannot approve your own request.'}},
-            ],
-            'sessionId': 'sess-1',
-        }
-        text, session_id, saw_trace_confirmation = core.invoke_agent('yes', privilege=True)
-        assert saw_trace_confirmation is True
-        assert text == 'You cannot approve your own request.'
-
-    def test_approval_rejection_not_detected_without_marker_in_trace(self, agent_core):
-        """Normal tool result without [CONFIRMATION_REQUIRED] does not set the flag."""
-        core, mock_client = agent_core
-        mock_client.invoke_agent.return_value = {
-            'completion': [
-                {'trace': {'trace': {'orchestrationTrace': {'observation': {
-                    'actionGroupInvocationOutput': {
-                        'text': 'SUCCESS! Message sent to #general'
-                    }
-                }}}}},
-                {'chunk': {'bytes': b'Message sent.'}},
-            ],
-            'sessionId': 'sess-1',
-        }
-        _, _, saw_trace_confirmation = core.invoke_agent('send it', privilege=True)
-        assert saw_trace_confirmation is False
+    def test_runtime_rejection_is_raised(self, make_core):
+        from bedrock.agent_invoker import AgentRequestRejectedError
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.return_value = _reply({'error': 'prompt exceeds 20000 characters'})
+        with pytest.raises(AgentRequestRejectedError, match='20000'):
+            core.invoke_agent('q', True)

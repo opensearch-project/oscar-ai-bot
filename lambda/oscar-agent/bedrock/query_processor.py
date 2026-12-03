@@ -51,14 +51,13 @@ class QueryProcessor:
         """
         Process a query with intelligent routing and context management.
 
-        This method implements a multi-attempt strategy:
-        1. Try with session_id if available (with context if provided)
-        2. Try with context summary but no session_id
-        3. Try with plain query as fallback
+        Sends the query (with the thread's context summary, if any) to the AgentCore
+        runtime once.
 
         Access tier separation is handled entirely at the supervisor agent level:
         - Privileged users are routed to the privileged supervisor (full capabilities)
         - Limited users are routed to the limited supervisor (no security advisories)
+        The runtime picks the supervisor from the access tier the invoker sends.
 
         Args:
             query: The user's query to the agent
@@ -68,7 +67,7 @@ class QueryProcessor:
             session_attributes: Out-of-band session attributes (identity provenance)
 
         Returns:
-            A tuple containing (response_text, session_id, saw_confirmation_in_trace)
+            A tuple containing (response_text, session_id, needs_confirmation)
         """
         query = f"[TODAY: {date.today().isoformat()}] {query}"
         logger.info(f"AGENT_QUERY: Starting query - query_len={len(query)}, session_id='{session_id}', context_len={len(context_summary) if context_summary else 0}")
@@ -84,58 +83,24 @@ class QueryProcessor:
         if not privilege and context_summary:
             context_summary = self._strip_advisory_content(context_summary)
 
-        # The supervisor agent handles all routing internally through its
-        # knowledge base integration and collaborator agents, so we just
-        # need to invoke it directly
-
-        # First attempt: Try with session_id if available
-        if session_id:
-            try:
-                # Check if we also have context_summary - if so, use enhanced query WITH session_id
-                if context_summary and context_summary.strip():
-                    enhanced_query = f"Previous conversation context:\n{context_summary}\n\nCurrent question: {query}"
-                    logger.info(f"AGENT_QUERY: Attempting enhanced query WITH session_id: {session_id}, context_len={len(context_summary)}")
-                    logger.info(f"AGENT_QUERY: Enhanced query length: {len(enhanced_query)} characters")
-                    response, returned_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(enhanced_query, privilege, session_id, session_attributes)
-                else:
-                    # No context available, use plain query with session_id
-                    logger.info(f"AGENT_QUERY: Attempting plain query with session_id: {session_id} (no context available)")
-                    response, returned_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(query, privilege, session_id, session_attributes)
-
-                # Ensure we return the session ID (either returned or original)
-                final_session_id = returned_session_id or session_id
-                logger.info(f"AGENT_QUERY: Session-based query succeeded with session_id: {final_session_id}")
-                logger.info(f"AGENT_QUERY: Response length: {len(response)} characters")
-                return response, final_session_id, saw_trace_confirmation
-            except Exception as e:
-                logger.warning(f"AGENT_QUERY: Session-based query failed (possibly expired session): {e}")
-
-        # Second attempt: Use enhanced query with context summary (without session_id)
-        if context_summary and context_summary.strip():  # Check for non-empty context
-            logger.info(f"AGENT_QUERY: Using context-enhanced query without session_id, context_len={len(context_summary)}")
-            enhanced_query = f"Previous conversation context:\n{context_summary}\n\nCurrent question: {query}"
-            logger.info(f"AGENT_QUERY: Enhanced query length: {len(enhanced_query)} characters")
-            try:
-                response, new_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(enhanced_query, privilege, None, session_attributes)
-                logger.info(f"AGENT_QUERY: Context-enhanced query succeeded with new session: {new_session_id}")
-                logger.info(f"AGENT_QUERY: Response length: {len(response)} characters")
-                return response, new_session_id, saw_trace_confirmation
-            except Exception as e:
-                logger.warning(f"AGENT_QUERY: Context-enhanced query failed: {e}")
+        if context_summary and context_summary.strip():
+            query_to_send = f"Previous conversation context:\n{context_summary}\n\nCurrent question: {query}"
         else:
-            logger.info("AGENT_QUERY: No context summary provided or empty context")
+            query_to_send = query
 
-        # Third attempt: Just use the plain query as last resort
-        logger.info("AGENT_QUERY: Using plain query without context or session")
+        # One attempt only. A retry could repeat a write action (trigger a job, merge a PR)
+        # that already ran. AgentCore starts a fresh session by itself when the old one has
+        # expired, so Classic's session-expired fallbacks aren't needed.
         try:
-            response, new_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(query, privilege, None, session_attributes)
-            logger.info(f"AGENT_QUERY: Plain query succeeded with new session: {new_session_id}")
-            logger.info(f"AGENT_QUERY: Response length: {len(response)} characters")
-            return response, new_session_id, saw_trace_confirmation
+            response, new_session_id, needs_confirmation = self.bedrock_agent.invoke_agent(
+                query_to_send, privilege, session_id, session_attributes,
+            )
         except Exception as e:
-            logger.error(f"AGENT_QUERY: All query attempts failed: {e}", exc_info=True)
-            error_message = self.error_handler.handle_agent_error(e, query)
-            return error_message, original_session_id, False
+            logger.error(f"AGENT_QUERY: Query failed: {e}", exc_info=True)
+            return self.error_handler.handle_agent_error(e, query), original_session_id, False
+
+        logger.info(f"AGENT_QUERY: Query succeeded, session_id={new_session_id}, response_len={len(response)}")
+        return response, new_session_id, needs_confirmation
 
     @staticmethod
     def _strip_advisory_content(context_summary: str) -> str:
