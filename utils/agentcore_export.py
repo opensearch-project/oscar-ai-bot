@@ -19,7 +19,7 @@ from agents.supervisor_prompts import (LIMITED_SUPERVISOR_INSTRUCTION,
                                        PRIVILEGED_SUPERVISOR_INSTRUCTION)
 from utils.foundation_models import FoundationModels
 
-SUPERVISOR_MODEL = FoundationModels.CLAUDE_4_5_SONNET.value
+SUPERVISOR_MODEL = FoundationModels.CLAUDE_5_5_SONNET.value
 
 
 def _action_groups(agent_name: str) -> List[Dict[str, Any]]:

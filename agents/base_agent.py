@@ -124,7 +124,7 @@ class OscarAgent(ABC):
 
     def get_foundation_model(self) -> str:
         """Foundation model ID."""
-        return FoundationModels.CLAUDE_4_5_SONNET.value
+        return FoundationModels.CLAUDE_5_5_SONNET.value
 
     def get_monitoring_config(self) -> List['MonitoringConfig']:
         """Metric filters and alarms for this agent's Lambda log group.

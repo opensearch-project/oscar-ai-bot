@@ -132,18 +132,14 @@ class OscarPolicyDefinitions:
             List of IAM policy statements for base Lambda functions
         """
         return [
-            # DynamoDB access for sessions and context
+            # Call OSCAR's AgentCore runtime, and no other runtime
             iam.PolicyStatement(
-                sid="DynamoDBSessionsAccess",
+                sid="InvokeOscarAgentCoreRuntime",
                 effect=iam.Effect.ALLOW,
-                actions=[
-                    "dynamodb:GetItem",
-                    "dynamodb:PutItem",
-                    "dynamodb:UpdateItem",
-                    "dynamodb:DeleteItem"
-                ],
+                actions=["bedrock-agentcore:InvokeAgentRuntime"],
                 resources=[
-                    f"arn:aws:dynamodb:{self.region}:{self.account_id}:table/oscar-*"
+                    self.agentcore_runtime_arn_pattern(),
+                    f"{self.agentcore_runtime_arn_pattern()}/runtime-endpoint/*",
                 ]
             ),
 
@@ -172,21 +168,6 @@ class OscarPolicyDefinitions:
                 ]
             ),
 
-            # Bedrock agent invocation
-            iam.PolicyStatement(
-                sid="BedrockAgentInvocation",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:InvokeAgent",
-                    "bedrock-agent-runtime:InvokeAgent",
-                    "bedrock:GetAgent",
-                    "bedrock:GetKnowledgeBase",
-                    "bedrock:Retrieve",
-                    "bedrock:RetrieveAndGenerate"
-                ],
-                resources=["*"]
-            ),
-
             # Bedrock model access for direct invocation
             iam.PolicyStatement(
                 sid="BedrockModelInvocation",
@@ -210,13 +191,13 @@ class OscarPolicyDefinitions:
                 ]
             ),
 
-            # SSM Parameter Store access for agent configuration
+            # SSM Parameter Store access for the AgentCore runtime's address
             iam.PolicyStatement(
                 sid="SSMParameterAccess",
                 effect=iam.Effect.ALLOW,
                 actions=["ssm:GetParameter"],
                 resources=[
-                    f"arn:aws:ssm:{self.region}:{self.account_id}:parameter/oscar/{self.env_name}/bedrock/*"
+                    f"arn:aws:ssm:{self.region}:{self.account_id}:parameter/oscar/{self.env_name}/agentcore/*"
                 ]
             )
         ]
@@ -310,4 +291,87 @@ class OscarPolicyDefinitions:
                     f"arn:aws:logs:{self.region}:{self.account_id}:log-group:/aws/apigateway/oscar-*"
                 ]
             )
+        ]
+
+    # --------------------------AgentCore-----------------------------------
+    @property
+    def agentcore_runtime_name(self) -> str:
+        """AgentCore runtime names allow only letters, digits and underscores."""
+        return f"oscar_{self.env_name}".replace("-", "_")
+
+    def agentcore_runtime_arn_pattern(self) -> str:
+        """ARN of OSCAR's runtime. AgentCore appends a random suffix to the name."""
+        return f"arn:aws:bedrock-agentcore:{self.region}:{self.account_id}:runtime/{self.agentcore_runtime_name}-*"
+
+    def get_agentcore_runtime_policies(
+        self,
+        model_ids: List[str],
+        guardrail_arn: str,
+        knowledge_base_id: str,
+        lambda_arns: List[str],
+    ) -> List[iam.PolicyStatement]:
+        """
+        Least-privilege policies for the OSCAR AgentCore Runtime execution role.
+
+        Based on the AgentCore Runtime execution role in the AWS docs, narrowed to
+        OSCAR's own model(s), guardrail, knowledge base and tool Lambdas. ECR pull is
+        granted separately on the image asset's repository. Workload identity
+        (GetWorkloadAccessToken*) is omitted because OSCAR uses no OAuth integrations.
+        """
+        runtime_log_groups = f"arn:aws:logs:{self.region}:{self.account_id}:log-group:/aws/bedrock-agentcore/runtimes"
+        model_resources: List[str] = []
+        for model_id in model_ids:
+            # Cross-region inference profiles (us./eu./apac./global.) route to the base model in several regions.
+            prefix, _, rest = model_id.partition(".")
+            base_model = rest if prefix in ("us", "eu", "apac", "global") else model_id
+            model_resources.append(f"arn:aws:bedrock:{self.region}:{self.account_id}:inference-profile/{model_id}")
+            model_resources.append(f"arn:aws:bedrock:*::foundation-model/{base_model}")
+        return [
+            iam.PolicyStatement(
+                sid="InvokeOscarModels",
+                actions=["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+                resources=sorted(set(model_resources)),
+            ),
+            iam.PolicyStatement(
+                sid="ApplyOscarGuardrail",
+                actions=["bedrock:ApplyGuardrail"],
+                resources=[guardrail_arn],
+            ),
+            iam.PolicyStatement(
+                sid="RetrieveFromOscarKnowledgeBase",
+                actions=["bedrock:Retrieve"],
+                resources=[f"arn:aws:bedrock:{self.region}:{self.account_id}:knowledge-base/{knowledge_base_id}"],
+            ),
+            iam.PolicyStatement(
+                sid="InvokeOscarToolLambdas",
+                actions=["lambda:InvokeFunction"],
+                resources=lambda_arns,
+            ),
+            iam.PolicyStatement(
+                sid="RuntimeLogGroups",
+                actions=["logs:DescribeLogStreams", "logs:CreateLogGroup"],
+                resources=[f"{runtime_log_groups}/*"],
+            ),
+            iam.PolicyStatement(
+                sid="DescribeLogGroups",
+                actions=["logs:DescribeLogGroups"],
+                resources=[f"arn:aws:logs:{self.region}:{self.account_id}:log-group:*"],
+            ),
+            iam.PolicyStatement(
+                sid="RuntimeLogEvents",
+                actions=["logs:CreateLogStream", "logs:PutLogEvents"],
+                resources=[f"{runtime_log_groups}/*:log-stream:*"],
+            ),
+            iam.PolicyStatement(
+                sid="RuntimeTracing",
+                actions=["xray:PutTraceSegments", "xray:PutTelemetryRecords",
+                         "xray:GetSamplingRules", "xray:GetSamplingTargets"],
+                resources=["*"],
+            ),
+            iam.PolicyStatement(
+                sid="RuntimeMetrics",
+                actions=["cloudwatch:PutMetricData"],
+                resources=["*"],
+                conditions={"StringEquals": {"cloudwatch:namespace": "bedrock-agentcore"}},
+            ),
         ]
