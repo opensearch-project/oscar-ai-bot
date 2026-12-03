@@ -2,7 +2,7 @@
 
 # OSCAR - AI-Powered Operations Assistant
 
-OSCAR is a serverless multi-agent conversational AI assistant that brings intelligent automation to Slack workspaces. Built on AWS Bedrock and Lambda, it provides conversational interfaces for complex operations like Jenkins job management, system monitoring, and team collaboration.
+OSCAR is a serverless multi-agent conversational AI assistant that brings intelligent automation to Slack workspaces. Built on Amazon Bedrock AgentCore Runtime and AWS Lambda, it provides conversational interfaces for complex operations like Jenkins job management, system monitoring, and team collaboration.
 
 ## Features
 
@@ -34,7 +34,7 @@ OSCAR uses a modular, event-driven architecture:
 ```
 ┌─────────────┐    ┌──────────────┐    ┌─────────────────┐
 │    Slack    │───▶│   Gateway    │───▶│  Supervisor     │
-│   Events    │    │   Lambda     │    │    Agent        │
+│   Events    │    │   Lambda     │    │ (AgentCore)     │
 └─────────────┘    └──────────────┘    └─────────────────┘
                                                 │
                    ┌────────────────────────────┼────────────────────────────┐
@@ -58,14 +58,20 @@ oscar-ai-bot/
 │   ├── knowledge_base_stack.py     # Bedrock Knowledge Base
 │   ├── lambda_stack.py             # Lambda functions
 │   ├── api_gateway_stack.py        # REST API for Slack
-│   └── bedrock_agents_stack.py     # Bedrock agents (supervisor + collaborators)
+│   ├── bedrock_agents_stack.py     # Guardrail + AgentCore runtime (supervisors and specialists)
+│   └── security_monitoring_stack.py # Security and AgentCore alarms
+├── agentcore/                      # AgentCore runtime container (Strands agents, ARM64 image)
+│   ├── app.py                      # Supervisors per access tier, specialists as tools
+│   ├── tools.py                    # Bridge to the tool Lambdas and the knowledge base
+│   └── Dockerfile                  # ARM64, non-root image built by cdk deploy
 ├── lambda/                         # Lambda function source code
 │   ├── oscar-agent/                # Main Slack bot handler
-│   ├── oscar-communication-handler/ # Bedrock action group for messaging
+│   ├── oscar-communication-handler/ # Messaging tool (send_automated_message)
 │   ├── shared-layer/               # Lambda layer with shared utilities (e.g. approval guard)
 │   └── knowledge-base/             # Upload and sync docs
-├── agents/                         # Collaborator agent modules
-│   ├── base_agent.py               # Abstract agent interface
+├── agents/                         # Specialist agent modules (prompts, tool_specs, Lambdas)
+│   ├── base_agent.py               # Agent interface
+│   ├── supervisor_prompts.py       # Supervisor prompts and the messaging tool
 │   ├── jenkins/                    # Jenkins job operations
 │   └── metrics/                    # Build, test, and release metrics
 │       └── lambda/                 # Metrics Lambda code
@@ -82,6 +88,7 @@ Please refer to [DEVELOPER_GUIDE.md](./DEVELOPER_GUIDE.md) on how to start devel
 ## Key Components
 
 ### Supervisor Agent
+- Runs on Amazon Bedrock AgentCore Runtime: a supervisor per access tier (privileged / limited) with the specialists as tools
 - Routes requests to specialized agents
 - Handles user authorization and context
 - Manages conversation flow and error handling
