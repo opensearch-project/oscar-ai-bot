@@ -12,6 +12,7 @@ caller's access tier and identity attributes, and returns the runtime's answer.
 import hashlib
 import json
 import logging
+import time
 import uuid
 from typing import Any, Dict, Optional, Tuple
 
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 AGENTCORE_QUALIFIER = "LIVE"
 MIN_SESSION_ID_LENGTH = 33  # AgentCore rejects shorter runtimeSessionId values
+SLOW_RESPONSE_SECONDS = 60  # answers slower than this are logged for the latency alarm
 
 
 class RuntimeNotReadyError(RuntimeError):
@@ -100,6 +102,7 @@ class BedrockAgentCore:
         logger.info(f"Invoking AgentCore runtime: session={runtime_session_id}, "
                     f"tier={payload['session_attributes']['access_tier']}")
         logger.info(f"Query: {query[:config.log_query_preview_length]}...")
+        start = time.monotonic()
         try:
             response = self.client.invoke_agent_runtime(
                 agentRuntimeArn=self.runtime_arn,
@@ -117,6 +120,10 @@ class BedrockAgentCore:
                 raise RuntimeNotReadyError(f"AgentCore runtime not found: {self.runtime_arn}") from e
             raise
 
+        elapsed = time.monotonic() - start
+        if elapsed > SLOW_RESPONSE_SECONDS:
+            # Counted by the security monitoring stack's latency alarm.
+            logger.warning(f"AGENTCORE_SLOW_RESPONSE: {elapsed:.1f}s for session {runtime_session_id}")
         if 'error' in body:
             raise AgentRequestRejectedError(str(body['error']))
         needs_confirmation = bool(body.get('needs_confirmation'))

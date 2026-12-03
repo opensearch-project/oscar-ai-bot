@@ -152,6 +152,15 @@ class TestSpecialistTool:
         assert result["status"] == "error"
         assert "model unavailable" in result["content"][0]["text"]
 
+    def test_specialist_failure_is_logged_for_the_error_alarm(self, runtime, monkeypatch, caplog):
+        def boom(agent, prompt, state):
+            raise RuntimeError("model unavailable")
+        monkeypatch.setattr(FakeAgent, "script", staticmethod(boom))
+        tool = runtime._build_supervisor("privileged").tool("Jenkins-Specialist")
+        with caplog.at_level(logging.ERROR, logger="agentcore.app"):
+            tool({"toolUseId": "t1", "input": {"request": "x"}}, session_attributes={}, oscar_ctx={})
+        assert "SPECIALIST_FAILED: Jenkins-Specialist" in caplog.text
+
     def test_specialist_guardrail_block_is_logged(self, runtime, monkeypatch, caplog):
         monkeypatch.setattr(FakeAgent, "script", staticmethod(
             lambda agent, prompt, state: FakeResult("blocked", GUARDRAIL_STOP_REASON)))

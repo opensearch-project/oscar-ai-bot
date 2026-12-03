@@ -41,3 +41,10 @@ class TestProcessQuery:
         eh.handle_agent_error.return_value = 'friendly error'
         assert proc.process_query('q', True, session_id='s', context_summary='c') == ('friendly error', 's', False)
         assert agent.invoke_agent.call_count == 1
+
+    def test_failure_is_logged_for_the_error_alarm(self, qp, caplog):
+        proc, agent, eh = qp
+        agent.invoke_agent.side_effect = TimeoutError('read timed out')
+        eh.handle_agent_error.return_value = 'friendly error'
+        proc.process_query('q', True)
+        assert 'AGENTCORE_INVOKE_FAILED: TimeoutError: read timed out' in caplog.text

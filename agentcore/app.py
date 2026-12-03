@@ -123,7 +123,7 @@ class OscarRuntime:
             try:
                 answer = self._build_specialist(spec)(request, invocation_state=child_state)
             except Exception as exc:  # report to the supervisor instead of failing the request
-                logger.exception("Specialist %s failed", name)
+                logger.exception("SPECIALIST_FAILED: %s", name)  # counted by the runtime error alarm
                 return {"toolUseId": tool_use["toolUseId"], "status": "error",
                         "content": [{"text": f"{name} failed: {exc}"}]}
             guardrail_intervened(answer, spec["name"], session_id)

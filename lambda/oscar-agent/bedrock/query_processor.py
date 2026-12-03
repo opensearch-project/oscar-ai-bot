@@ -96,7 +96,8 @@ class QueryProcessor:
                 query_to_send, privilege, session_id, session_attributes,
             )
         except Exception as e:
-            logger.error(f"AGENT_QUERY: Query failed: {e}", exc_info=True)
+            # AGENTCORE_INVOKE_FAILED is counted by the security monitoring stack's error alarm.
+            logger.error(f"AGENTCORE_INVOKE_FAILED: {type(e).__name__}: {e}", exc_info=True)
             return self.error_handler.handle_agent_error(e, query), original_session_id, False
 
         logger.info(f"AGENT_QUERY: Query succeeded, session_id={new_session_id}, response_len={len(response)}")

@@ -42,14 +42,33 @@ CORE_MONITORING = [
         alarm_threshold=3,
         description="USER_ID marker injection attempts detected",
     ),
+    # Logged by the Slack bot's AgentCore invoker (lambda/oscar-agent/bedrock/).
+    MonitoringConfig(
+        pattern="AGENTCORE_INVOKE_FAILED",
+        alarm_threshold=5,
+        period_minutes=15,
+        description="OSCAR answers are failing (AgentCore errors, throttling or timeouts)",
+    ),
+    MonitoringConfig(
+        pattern="AGENTCORE_SLOW_RESPONSE",
+        alarm_threshold=5,
+        period_minutes=15,
+        description="OSCAR answers are slow (over 60 seconds)",
+    ),
 ]
 
-# The AgentCore container logs guardrail blocks (agentcore/app.py: guardrail_intervened).
+# Logged by the AgentCore container (agentcore/app.py).
 RUNTIME_MONITORING = [
     MonitoringConfig(
         pattern="GUARDRAIL_INTERVENED",
         alarm_threshold=10,
         description="High rate of guardrail interventions",
+    ),
+    MonitoringConfig(
+        pattern="SPECIALIST_FAILED",
+        alarm_threshold=5,
+        period_minutes=15,
+        description="OSCAR specialists are failing inside the AgentCore runtime",
     ),
 ]
 RUNTIME_LOG_RETENTION_DAYS = 90  # runtime logs can contain user prompts; don't keep them forever

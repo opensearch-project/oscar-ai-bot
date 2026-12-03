@@ -125,3 +125,17 @@ class TestInvokeAgent:
         client.invoke_agent_runtime.return_value = _reply({'error': 'prompt exceeds 20000 characters'})
         with pytest.raises(AgentRequestRejectedError, match='20000'):
             core.invoke_agent('q', True)
+
+    def test_slow_answers_are_logged_for_the_latency_alarm(self, make_core, caplog):
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.return_value = _reply({'text': 'ok'})
+        with patch('bedrock.agent_invoker.time.monotonic', side_effect=[0.0, 75.0]):
+            core.invoke_agent('q', True)
+        assert 'AGENTCORE_SLOW_RESPONSE: 75.0s' in caplog.text
+
+    def test_fast_answers_are_not_logged_as_slow(self, make_core, caplog):
+        core, client, _ = make_core()
+        client.invoke_agent_runtime.return_value = _reply({'text': 'ok'})
+        with patch('bedrock.agent_invoker.time.monotonic', side_effect=[0.0, 5.0]):
+            core.invoke_agent('q', True)
+        assert 'AGENTCORE_SLOW_RESPONSE' not in caplog.text

@@ -119,3 +119,13 @@ class TestSecurityMonitoringStack:
         template.has_resource_properties("AWS::CloudWatch::Dashboard", {
             "DashboardName": "oscar-security-dev",
         })
+
+    @pytest.mark.parametrize("pattern, log_group", [
+        ("AGENTCORE_INVOKE_FAILED", "/aws/lambda/oscar-supervisor-agent-dev"),
+        ("AGENTCORE_SLOW_RESPONSE", "/aws/lambda/oscar-supervisor-agent-dev"),
+        ("SPECIALIST_FAILED", RUNTIME_LOG_GROUP),
+    ])
+    def test_agentcore_error_and_latency_alarms(self, template, pattern, log_group):
+        filters = [f["Properties"] for f in template.find_resources("AWS::Logs::MetricFilter").values()
+                   if pattern in f["Properties"]["FilterPattern"]]
+        assert [f["LogGroupName"] for f in filters] == [log_group]
