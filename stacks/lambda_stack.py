@@ -132,12 +132,6 @@ class OscarLambdaStack(Stack):
             layers=[self.shared_layer],
         )
         function.add_permission(
-            "AllowBedrockInvoke",
-            principal=iam.ServicePrincipal("bedrock.amazonaws.com"),
-            action="lambda:InvokeFunction",
-            source_account=self.account,
-        )
-        function.add_permission(
             "SelfInvoke",
             principal=iam.ServicePrincipal("lambda.amazonaws.com"),
             action="lambda:InvokeFunction",
@@ -163,12 +157,6 @@ class OscarLambdaStack(Stack):
             description="Communication handler for OSCAR Bedrock action groups",
             reserved_concurrent_executions=20,
             layers=[self.shared_layer],
-        )
-        function.add_permission(
-            "AllowBedrockInvoke",
-            principal=iam.ServicePrincipal("bedrock.amazonaws.com"),
-            action="lambda:InvokeFunction",
-            source_account=self.account,
         )
         self.lambda_functions[self.get_communication_handler_lambda_function_name(self.env_name)] = function
 
@@ -607,12 +595,6 @@ class OscarLambdaStack(Stack):
 
             construct_id = agent.name.replace("-", " ").title().replace(" ", "") + "Lambda"
             function = PythonFunction(self, construct_id, **kwargs)
-            function.add_permission(
-                "AllowBedrockInvoke",
-                principal=iam.ServicePrincipal("bedrock.amazonaws.com"),
-                action="lambda:InvokeFunction",
-                source_account=self.account,
-            )
 
             self.lambda_functions[agent.name] = function
             created_entries[config.entry] = function
@@ -655,10 +637,7 @@ class OscarLambdaStack(Stack):
         env.update({
             "CENTRAL_SECRET_NAME": self.secrets_stack.central_env_secret.secret_name,
             "CONTEXT_TABLE_NAME": self.storage_stack.context_table_name,
-            "OSCAR_PRIVILEGED_BEDROCK_AGENT_ID_PARAM_PATH": params["supervisor_agent_id"],
-            "OSCAR_PRIVILEGED_BEDROCK_AGENT_ALIAS_PARAM_PATH": params["supervisor_agent_alias"],
-            "OSCAR_LIMITED_BEDROCK_AGENT_ID_PARAM_PATH": params["limited_supervisor_agent_id"],
-            "OSCAR_LIMITED_BEDROCK_AGENT_ALIAS_PARAM_PATH": params["limited_supervisor_agent_alias"],
+            "OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH": params["agentcore_runtime_arn"],
             "AWS_ACCOUNT_ID": os.environ.get("AWS_ACCOUNT_ID") or os.environ.get("CDK_DEFAULT_ACCOUNT", ""),
         })
         if self.storage_stack.identity_table:
