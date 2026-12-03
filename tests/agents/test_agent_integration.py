@@ -61,11 +61,10 @@ class TestAgentContract:
         policies = agent.get_iam_policies("123456789012", "us-east-1", "dev")
         assert isinstance(policies, list)
 
-    def test_get_action_groups_returns_list(self, agent):
-        # Action groups need a Lambda ARN; use a placeholder
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+    def test_get_tool_groups_returns_list(self, agent):
+        groups = agent.get_tool_groups()
         assert isinstance(groups, list)
-        assert len(groups) >= 1, "Agent must define at least one action group"
+        assert len(groups) >= 1, "Agent must define at least one tool group"
 
     def test_get_agent_instruction_non_empty(self, agent):
         instruction = agent.get_agent_instruction()
@@ -135,9 +134,6 @@ class TestAgentNameValidation:
                 def get_iam_policies(self, a, r, e):
                     pass
 
-                def get_action_groups(self, lam):
-                    pass
-
                 def get_agent_instruction(self):
                     pass
 
@@ -158,9 +154,6 @@ class TestAgentNameValidation:
                     pass
 
                 def get_iam_policies(self, a, r, e):
-                    pass
-
-                def get_action_groups(self, lam):
                     pass
 
                 def get_agent_instruction(self):
@@ -184,9 +177,6 @@ class TestAgentNameValidation:
             def get_iam_policies(self, a, r, e):
                 pass
 
-            def get_action_groups(self, lam):
-                pass
-
             def get_agent_instruction(self):
                 pass
 
@@ -206,9 +196,6 @@ class TestAgentNameValidation:
                 pass
 
             def get_iam_policies(self, a, r, e):
-                pass
-
-            def get_action_groups(self, lam):
                 pass
 
             def get_agent_instruction(self):
@@ -305,16 +292,16 @@ class TestGitHubAgentWriteOperations:
     """Validate the GitHub agent's write operation configuration."""
 
     def test_github_action_group_count(self):
-        """GitHub agent should have 3 tier-tagged action groups."""
+        """GitHub agent should have 3 tier-tagged tool groups."""
         agent = GitHubAgent()
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         assert len(groups) == 3
 
     def test_github_tier_groups_exist(self):
-        """GitHub agent should have contributor, maintainer, and admin action groups."""
+        """GitHub agent should have contributor, maintainer, and admin tool groups."""
         agent = GitHubAgent()
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
-        group_names = [g.action_group_name for g in groups]
+        groups = agent.get_tool_groups()
+        group_names = [g["name"] for g in groups]
         assert "githubContributorOps" in group_names
         assert "githubMaintainerOps" in group_names
         assert "githubAdminOps" in group_names
@@ -322,26 +309,26 @@ class TestGitHubAgentWriteOperations:
     def test_github_admin_ops_functions_defined(self):
         """Admin ops group should have merge, transfer, bulk ops."""
         agent = GitHubAgent()
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
-        admin_group = next(g for g in groups if g.action_group_name == "githubAdminOps")
-        func_names = [f.name for f in admin_group.function_schema.functions]
+        groups = agent.get_tool_groups()
+        admin_group = next(g for g in groups if g["name"] == "githubAdminOps")
+        func_names = [f["name"] for f in admin_group["functions"]]
         for name in ["create_issue", "close_issue", "merge_pr", "transfer_issue", "bulk_comment", "list_merge_candidates", "bulk_merge_prs"]:
             assert name in func_names, f"Missing admin function: {name}"
 
     def test_github_maintainer_ops_functions_defined(self):
         """Maintainer ops group should have create_ref."""
         agent = GitHubAgent()
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
-        maint_group = next(g for g in groups if g.action_group_name == "githubMaintainerOps")
-        func_names = [f.name for f in maint_group.function_schema.functions]
+        groups = agent.get_tool_groups()
+        maint_group = next(g for g in groups if g["name"] == "githubMaintainerOps")
+        func_names = [f["name"] for f in maint_group["functions"]]
         assert "create_ref" in func_names
 
     def test_github_contributor_ops_functions_defined(self):
         """Contributor ops group should have read-only ops."""
         agent = GitHubAgent()
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
-        contrib_group = next(g for g in groups if g.action_group_name == "githubContributorOps")
-        func_names = [f.name for f in contrib_group.function_schema.functions]
+        groups = agent.get_tool_groups()
+        contrib_group = next(g for g in groups if g["name"] == "githubContributorOps")
+        func_names = [f["name"] for f in contrib_group["functions"]]
         for name in ["get_pr_details", "list_prs", "get_issue_details", "get_repo_maintainers"]:
             assert name in func_names, f"Missing contributor function: {name}"
 

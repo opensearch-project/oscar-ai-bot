@@ -5,11 +5,9 @@ Export OSCAR agent definitions as JSON for the AgentCore runtime.
 
 The AgentCore container cannot import agents/* (those packages import aws_cdk),
 so this module runs on the CDK side and writes everything the container needs
-into plain JSON files. It reads the same methods the Classic stack reads, so
-both systems get identical prompts, tools and access levels.
+into plain JSON files: prompts, tools and access levels for every agent.
 """
 
-import importlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List
@@ -22,18 +20,6 @@ from utils.foundation_models import FoundationModels
 SUPERVISOR_MODEL = FoundationModels.CLAUDE_5_5_SONNET.value
 
 
-def _action_groups(agent_name: str) -> List[Dict[str, Any]]:
-    """Return the agent's tool groups in one shape: [{name, description, functions}]."""
-    specs = importlib.import_module(f"agents.{agent_name}.tool_specs")
-    if hasattr(specs, "ACTION_GROUPS"):
-        return specs.ACTION_GROUPS
-    return [{
-        "name": specs.ACTION_GROUP_NAME,
-        "description": specs.ACTION_GROUP_DESCRIPTION,
-        "functions": specs.FUNCTIONS,
-    }]
-
-
 def build_agent_spec(agent) -> Dict[str, Any]:
     """Everything the AgentCore runtime needs to rebuild one specialist."""
     return {
@@ -44,7 +30,7 @@ def build_agent_spec(agent) -> Dict[str, Any]:
         "collaborator_instruction": agent.get_collaborator_instruction(),
         "access_level": agent.get_access_level(),
         "uses_knowledge_base": agent.uses_knowledge_base(),
-        "action_groups": _action_groups(agent.name),
+        "action_groups": agent.get_tool_groups(),
     }
 
 

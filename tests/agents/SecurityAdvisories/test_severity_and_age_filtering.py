@@ -447,7 +447,7 @@ class TestCombinedSeverityAndAge:
 
 
 class TestActionGroupNewParameters:
-    """Verify severity and age_days are defined in the action group."""
+    """Verify severity and age_days are defined in the tool group."""
 
     @pytest.fixture
     def agent(self):
@@ -455,47 +455,44 @@ class TestActionGroupNewParameters:
         return SecurityAdvisoriesAgent()
 
     def _get_query_vulns_func(self, agent):
-        groups = agent.get_action_groups(
-            'arn:aws:lambda:us-east-1:123456789012:function:placeholder',
-        )
-        functions = groups[0].function_schema.functions
-        return next(f for f in functions if f.name == 'query_vulnerabilities')
+        functions = agent.get_tool_groups()[0]['functions']
+        return next(f for f in functions if f['name'] == 'query_vulnerabilities')
 
     def test_severity_param_exists(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert 'severity' in func.parameters
+        assert 'severity' in func['parameters']
 
     def test_severity_param_is_optional(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert func.parameters['severity'].required is False
+        assert func['parameters']['severity']['required'] is False
 
     def test_severity_param_is_string_type(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert func.parameters['severity'].type == 'string'
+        assert func['parameters']['severity']['type'] == 'string'
 
     def test_age_days_param_exists(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert 'age_days' in func.parameters
+        assert 'age_days' in func['parameters']
 
     def test_age_days_param_is_optional(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert func.parameters['age_days'].required is False
+        assert func['parameters']['age_days']['required'] is False
 
     def test_age_days_param_is_integer_type(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert func.parameters['age_days'].type == 'integer'
+        assert func['parameters']['age_days']['type'] == 'integer'
 
     def test_release_components_param_exists(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert 'release_components' in func.parameters
+        assert 'release_components' in func['parameters']
 
     def test_release_components_param_is_optional(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert func.parameters['release_components'].required is False
+        assert func['parameters']['release_components']['required'] is False
 
     def test_release_components_param_is_boolean_type(self, agent):
         func = self._get_query_vulns_func(agent)
-        assert func.parameters['release_components'].type == 'boolean'
+        assert func['parameters']['release_components']['type'] == 'boolean'
 
 
 # ---------------------------------------------------------------------------

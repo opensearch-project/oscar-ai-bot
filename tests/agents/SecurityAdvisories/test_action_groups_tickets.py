@@ -1,67 +1,20 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Smoke tests for ticket-related action group definitions.
+"""Smoke tests for ticket-related tool definitions.
 
 Validates: Requirements 3.1, 3.2, 3.3, 3.4, 7.1
 """
 
-import importlib
-import os
-import sys
-from unittest.mock import MagicMock, patch
-
 import pytest
 
-# Path to the action_groups module
-_AGENTS_PATH = os.path.join(
-    os.path.dirname(__file__), '..', '..', '..', 'agents', 'SecurityAdvisories',
-)
-
-
-def _load_action_groups():
-    """Import action_groups with mocked aws_cdk."""
-    if _AGENTS_PATH not in sys.path:
-        sys.path.insert(0, _AGENTS_PATH)
-
-    # Mock aws_cdk.aws_bedrock so we can inspect the raw values passed to constructors
-    mock_bedrock = MagicMock()
-
-    # Make CDK construct calls return plain dicts for easy inspection
-    mock_bedrock.CfnAgent.FunctionProperty = lambda **kwargs: kwargs
-    mock_bedrock.CfnAgent.ParameterDetailProperty = lambda **kwargs: kwargs
-    mock_bedrock.CfnAgent.AgentActionGroupProperty = lambda **kwargs: kwargs
-    mock_bedrock.CfnAgent.ActionGroupExecutorProperty = lambda **kwargs: kwargs
-    mock_bedrock.CfnAgent.FunctionSchemaProperty = lambda **kwargs: kwargs
-
-    mock_cdk = MagicMock()
-    mock_cdk.aws_bedrock = mock_bedrock
-
-    with patch.dict('sys.modules', {
-        'aws_cdk': mock_cdk,
-        'aws_cdk.aws_bedrock': mock_bedrock,
-    }):
-        spec = importlib.util.spec_from_file_location(
-            'sa_action_groups',
-            os.path.join(_AGENTS_PATH, 'action_groups.py'),
-        )
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
+from agents.SecurityAdvisories import tool_specs
 
 
 @pytest.fixture(scope="module")
-def action_groups():
-    """Load action groups once for all tests in this module."""
-    mod = _load_action_groups()
-    return mod.get_action_groups('arn:aws:lambda:us-east-1:123:function:test')
-
-
-@pytest.fixture(scope="module")
-def functions(action_groups):
-    """Extract the functions list from the first (privileged) action group."""
-    ag = action_groups[0]
-    return ag['function_schema']['functions']
+def functions():
+    """The SecurityAdvisories tool definitions."""
+    return tool_specs.FUNCTIONS
 
 
 @pytest.fixture(scope="module")
