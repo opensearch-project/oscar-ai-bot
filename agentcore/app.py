@@ -221,7 +221,7 @@ def runtime_from_env() -> OscarRuntime:
     from strands.tools.tools import PythonAgentTool
     from strands.types.tools import ToolFunc, ToolSpec
 
-    region = os.environ["AWS_REGION"]
+    region = os.environ.get("OSCAR_REGION") or os.environ["AWS_REGION"]
     max_tokens = int(os.environ.get("OSCAR_MAX_TOKENS", DEFAULT_MAX_TOKENS))
     # Required: never run without the guardrail Classic had.
     guardrail_id = os.environ["GUARDRAIL_ID"]

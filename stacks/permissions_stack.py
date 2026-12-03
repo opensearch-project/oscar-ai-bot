@@ -62,6 +62,10 @@ class OscarPermissionsStack(Stack):
             description="Execution role for OSCAR Bedrock agents"
         )
         for policy_statement in self.policy_definitions.get_bedrock_agent_policies():
+            # Unused since the move to AgentCore, but the deployed Classic agents still import this
+            # export until the agents stack updates. Keep it for one release; remove the role and
+            # this export in the follow-up cleanup release.
+            self.export_value(role.role_arn)
             role.add_to_policy(policy_statement)
         return role
 

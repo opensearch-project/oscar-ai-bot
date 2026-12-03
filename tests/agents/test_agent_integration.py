@@ -680,28 +680,8 @@ class TestGuardrail:
             },
         })
 
-    def test_privileged_agent_has_guardrail(self, agents_template):
-        agents_template.has_resource_properties("AWS::Bedrock::Agent", {
-            "AgentName": "oscar-privileged-agent-dev",
-            "GuardrailConfiguration": {
-                "GuardrailIdentifier": Match.any_value(),
-                "GuardrailVersion": Match.any_value(),
-            },
-        })
-
-    def test_limited_agent_has_guardrail(self, agents_template):
-        agents_template.has_resource_properties("AWS::Bedrock::Agent", {
-            "AgentName": "oscar-limited-agent-dev",
-            "GuardrailConfiguration": {
-                "GuardrailIdentifier": Match.any_value(),
-                "GuardrailVersion": Match.any_value(),
-            },
-        })
-
-    def test_collaborator_agents_no_guardrail(self, agents_template):
-        agents = agents_template.find_resources("AWS::Bedrock::Agent")
-        for logical_id, resource in agents.items():
-            name = resource["Properties"].get("AgentName", "")
-            if "privileged" not in name and "limited" not in name and "github" not in name:
-                assert "GuardrailConfiguration" not in resource["Properties"], \
-                    f"Collaborator agent '{name}' should not have a guardrail"
+    def test_runtime_uses_the_guardrail(self, agents_template):
+        runtime = next(iter(agents_template.find_resources("AWS::BedrockAgentCore::Runtime").values()))
+        env = runtime["Properties"]["EnvironmentVariables"]
+        assert env["GUARDRAIL_ID"] == {"Fn::GetAtt": ["OscarGuardrail", "GuardrailId"]}
+        assert env["GUARDRAIL_VERSION"] == {"Fn::GetAtt": ["OscarGuardrailVersion", "Version"]}
