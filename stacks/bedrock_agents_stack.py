@@ -35,6 +35,7 @@ from .policy_definitions import OscarPolicyDefinitions
 logger = logging.getLogger(__name__)
 AGENTCORE_DIR = Path(__file__).resolve().parents[1] / "agentcore"
 AGENTCORE_IDLE_SESSION_TIMEOUT_SECONDS = 600
+AGENTCORE_ENDPOINT_NAME = "LIVE"  # the Slack bot invokes this endpoint (qualifier)
 
 
 class OscarAgentsStack(Stack):
@@ -130,9 +131,15 @@ class OscarAgentsStack(Stack):
             self, "OscarAgentCoreLiveEndpoint",
             agent_runtime_id=runtime.attr_agent_runtime_id,
             agent_runtime_version=runtime.attr_agent_runtime_version,
-            name="LIVE",
+            name=AGENTCORE_ENDPOINT_NAME,
             description=f"Live endpoint for the OSCAR AgentCore runtime ({self.env_name})",
         )
+        # Where AgentCore writes the container's stdout/stderr for this endpoint
+        # (/aws/bedrock-agentcore/runtimes/<runtime-id>-<endpoint-name>). The security
+        # monitoring stack attaches the guardrail alarm here.
+        self.runtime_log_group_name = Fn.join("", [
+            "/aws/bedrock-agentcore/runtimes/", runtime.attr_agent_runtime_id, f"-{AGENTCORE_ENDPOINT_NAME}",
+        ])
 
         ssm.StringParameter(
             self, "AgentCoreRuntimeArnParam",

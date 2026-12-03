@@ -5,8 +5,9 @@
 Security monitoring stack for OSCAR.
 
 Creates CloudWatch metric filters and alarms from:
-1. Core supervisor monitoring (unauthorized access, guardrail, prompt injection)
-2. Agent-declared monitoring via get_monitoring_config()
+1. Core Slack bot monitoring (unauthorized access, prompt injection, identity spoofing)
+2. AgentCore runtime monitoring (guardrail interventions, logged by agentcore/app.py)
+3. Agent-declared monitoring via get_monitoring_config()
 """
 
 from typing import Any, List, Optional
@@ -14,10 +15,12 @@ from typing import Any, List, Optional
 from aws_cdk import Duration, Stack
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cloudwatch_actions as cw_actions
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_sns as sns
 from aws_cdk import aws_sns_subscriptions as subs
+from aws_cdk import custom_resources as cr
 from aws_cdk.aws_lambda_python_alpha import PythonFunction
 from constructs import Construct
 
@@ -30,11 +33,6 @@ CORE_MONITORING = [
         description="Multiple unauthorized DM attempts detected",
     ),
     MonitoringConfig(
-        pattern="GUARDRAIL_INTERVENED",
-        alarm_threshold=10,
-        description="High rate of guardrail interventions",
-    ),
-    MonitoringConfig(
         pattern="PROMPT_INJECTION_DETECTED",
         alarm_threshold=3,
         description="Prompt injection attempts detected",
@@ -45,6 +43,16 @@ CORE_MONITORING = [
         description="USER_ID marker injection attempts detected",
     ),
 ]
+
+# The AgentCore container logs guardrail blocks (agentcore/app.py: guardrail_intervened).
+RUNTIME_MONITORING = [
+    MonitoringConfig(
+        pattern="GUARDRAIL_INTERVENED",
+        alarm_threshold=10,
+        description="High rate of guardrail interventions",
+    ),
+]
+RUNTIME_LOG_RETENTION_DAYS = 90  # runtime logs can contain user prompts; don't keep them forever
 
 WEBHOOK_MONITORING = [
     MonitoringConfig(
@@ -67,6 +75,7 @@ class OscarSecurityMonitoringStack(Stack):
         secrets_stack: Any,
         storage_stack: Any = None,
         agents: Optional[List[Any]] = None,
+        runtime_log_group_name: Optional[str] = None,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -87,18 +96,24 @@ class OscarSecurityMonitoringStack(Stack):
         if storage_stack and hasattr(storage_stack, 'alert_topic'):
             storage_stack.alert_topic.add_subscription(subs.LambdaSubscription(notification_lambda))
 
-        # Core supervisor monitoring
-        supervisor_log_group = logs.LogGroup.from_log_group_name(
-            self, "SupervisorLogs",
-            f"/aws/lambda/oscar-supervisor-agent-{environment}",
+        # Core Slack bot monitoring
+        supervisor_log_group = self._ensure_log_group(
+            "SupervisorLogs", f"/aws/lambda/oscar-supervisor-agent-{environment}",
         )
         for config in CORE_MONITORING:
             self._create_filter_and_alarm("core", supervisor_log_group, config)
 
+        # AgentCore runtime monitoring
+        if runtime_log_group_name:
+            runtime_log_group = self._ensure_log_group(
+                "RuntimeLogs", runtime_log_group_name, retention_days=RUNTIME_LOG_RETENTION_DAYS,
+            )
+            for config in RUNTIME_MONITORING:
+                self._create_filter_and_alarm("runtime", runtime_log_group, config)
+
         # Webhook handler monitoring
-        webhook_log_group = logs.LogGroup.from_log_group_name(
-            self, "WebhookHandlerLogs",
-            f"/aws/lambda/oscar-github-webhook-handler-{environment}",
+        webhook_log_group = self._ensure_log_group(
+            "WebhookHandlerLogs", f"/aws/lambda/oscar-github-webhook-handler-{environment}",
         )
         for config in WEBHOOK_MONITORING:
             self._create_filter_and_alarm("webhook", webhook_log_group, config)
@@ -108,15 +123,55 @@ class OscarSecurityMonitoringStack(Stack):
             monitoring_configs = agent.get_monitoring_config()
             if not monitoring_configs:
                 continue
-            log_group = logs.LogGroup.from_log_group_name(
-                self, f"{agent.name.title()}Logs",
-                f"/aws/lambda/oscar-{agent.name}-{environment}",
+            log_group = self._ensure_log_group(
+                f"{agent.name.title()}Logs", f"/aws/lambda/oscar-{agent.name}-{environment}",
             )
             for config in monitoring_configs:
                 self._create_filter_and_alarm(agent.name, log_group, config)
 
         # Dashboard
         self._create_dashboard(environment, agents or [])
+
+    def _ensure_log_group(
+        self, construct_id: str, log_group_name: str, retention_days: Optional[int] = None,
+    ) -> logs.ILogGroup:
+        """Return the log group, creating it first if it doesn't exist yet.
+
+        Lambda and AgentCore create their log groups on first use, so on a new account they
+        don't exist yet and attaching a metric filter fails the deploy. Groups that already
+        exist are left alone (the create call ignores "already exists"), and nothing is
+        deleted with this stack.
+        """
+        arn = f"arn:aws:logs:{self.region}:{self.account}:log-group:{log_group_name}"
+        policy = cr.AwsCustomResourcePolicy.from_statements([iam.PolicyStatement(
+            actions=["logs:CreateLogGroup", "logs:PutRetentionPolicy"], resources=[arn, f"{arn}:*"],
+        )])
+        create = cr.AwsCustomResource(
+            self, f"{construct_id}Create",
+            on_create=cr.AwsSdkCall(
+                service="CloudWatchLogs", action="createLogGroup",
+                parameters={"logGroupName": log_group_name},
+                physical_resource_id=cr.PhysicalResourceId.of(log_group_name),
+                ignore_error_codes_matching="ResourceAlreadyExistsException",
+            ),
+            policy=policy,
+            install_latest_aws_sdk=False,
+        )
+        if retention_days:
+            retention_call = cr.AwsSdkCall(
+                service="CloudWatchLogs", action="putRetentionPolicy",
+                parameters={"logGroupName": log_group_name, "retentionInDays": retention_days},
+                physical_resource_id=cr.PhysicalResourceId.of(f"{log_group_name}-retention"),
+            )
+            retention = cr.AwsCustomResource(
+                self, f"{construct_id}Retention",
+                on_create=retention_call, on_update=retention_call,
+                policy=policy, install_latest_aws_sdk=False,
+            )
+            retention.node.add_dependency(create)
+        log_group = logs.LogGroup.from_log_group_name(self, construct_id, log_group_name)
+        log_group.node.add_dependency(create)
+        return log_group
 
     def _create_filter_and_alarm(
         self, source: str, log_group: logs.ILogGroup, config: MonitoringConfig
@@ -125,7 +180,7 @@ class OscarSecurityMonitoringStack(Stack):
         metric_name = f"{source}-{config.pattern.replace(' ', '-')}"
         construct_prefix = f"{source.title()}{config.pattern.replace(' ', '').replace('_', '')}"
 
-        logs.MetricFilter(
+        metric_filter = logs.MetricFilter(
             self, f"{construct_prefix}Filter",
             log_group=log_group,
             filter_pattern=logs.FilterPattern.literal(config.pattern),
@@ -133,6 +188,7 @@ class OscarSecurityMonitoringStack(Stack):
             metric_name=metric_name,
             metric_value="1",
         )
+        metric_filter.node.add_dependency(log_group)  # the log group must exist first
 
         alarm = cloudwatch.Alarm(
             self, f"{construct_prefix}Alarm",
@@ -160,8 +216,9 @@ class OscarSecurityMonitoringStack(Stack):
 
         # Core security metrics
         security_widgets = []
-        for config in CORE_MONITORING + WEBHOOK_MONITORING:
-            source = "webhook" if config in WEBHOOK_MONITORING else "core"
+        for config in CORE_MONITORING + RUNTIME_MONITORING + WEBHOOK_MONITORING:
+            source = ("webhook" if config in WEBHOOK_MONITORING
+                      else "runtime" if config in RUNTIME_MONITORING else "core")
             metric_name = f"{source}-{config.pattern.replace(' ', '-')}"
             security_widgets.append(cloudwatch.GraphWidget(
                 title=config.description or config.pattern,
