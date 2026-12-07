@@ -7,3 +7,5 @@ boto3==1.44.11
 botocore==1.44.11
 mcp==1.30.0
 wrapt==2.5.2
+httpx==0.28.1
+pyyaml==6.0.3
