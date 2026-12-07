@@ -52,15 +52,15 @@ def template(templates):
     return templates[0]
 
 
-def test_classic_agents_are_gone(template):
+def test_no_bedrock_agents_are_created(template):
     for resource_type in ("AWS::Bedrock::Agent", "AWS::Bedrock::AgentAlias"):
         template.resource_count_is(resource_type, 0)
     assert not [p for p in template.find_resources("AWS::SSM::Parameter").values()
                 if "/bedrock/" in p["Properties"]["Name"]]
 
 
-def test_classic_role_export_is_kept_for_one_release(templates):
-    """Deployed Classic agents import this export until the agents stack updates (removed in Phase 3b)."""
+def test_bedrock_agent_role_export_is_kept_for_one_release(templates):
+    """Previously deployed Bedrock agents import this export until the agents stack updates."""
     exports = [o["Export"]["Name"] for o in templates[1].to_json().get("Outputs", {}).values() if "Export" in o]
     assert any("BedrockAgentExecutionRole" in name for name in exports)
 
@@ -71,7 +71,7 @@ def _only(template, resource_type):
     return next(iter(resources.values()))["Properties"]
 
 
-def test_runtime_is_public_http_iam_only_with_classic_idle_timeout(template):
+def test_runtime_is_public_http_iam_only_with_10_minute_idle_timeout(template):
     props = _only(template, "AWS::BedrockAgentCore::Runtime")
     assert props["AgentRuntimeName"] == "oscar_dev"
     assert props["NetworkConfiguration"] == {"NetworkMode": "PUBLIC"}

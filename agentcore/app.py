@@ -3,10 +3,10 @@
 """
 OSCAR on Bedrock AgentCore Runtime.
 
-Replaces the Classic supervisor/collaborator agents with Strands agents:
+Runs OSCAR as Strands agents:
 a supervisor per access tier (privileged / limited) that calls each specialist
 (Jenkins, metrics, GitHub, SecurityAdvisories) as a tool. Prompts and tools come
-from agentcore/specs/*.json, exported from the same code the Classic stack uses.
+from agentcore/specs/*.json, exported from the agent definitions at synth time.
 
 Request payload (sent by the Slack bot's agent_invoker):
     {"prompt": "<user query>", "session_attributes": {"access_tier": "...", ...}}
@@ -33,7 +33,7 @@ DEFAULT_TIER = "limited"  # unknown or missing tier gets the least access
 MAX_PROMPT_CHARS = 20_000
 MAX_CACHED_SESSIONS = 100
 DEFAULT_MAX_TOKENS = 8192  # room for the model's thinking plus the answer
-SPECIALIST_GUARDRAIL = {"github"}  # Classic attached the guardrail only to this specialist
+SPECIALIST_GUARDRAIL = {"github"}  # the only specialist that handles untrusted external content
 
 # Tool Lambdas run for up to 180 s. Wait longer than that, and never retry:
 # a retried call could run a write action (trigger a job, merge a PR) twice.
@@ -135,7 +135,7 @@ class OscarRuntime:
 
     # ----------------------------------------------------------------- agents
     def _build_specialist(self, spec: Dict[str, Any]) -> Any:
-        """A new specialist per call: it sees only the supervisor's request, as in Classic."""
+        """A new specialist per call: it sees only the supervisor's request."""
         tools = self._action_tools(spec["action_groups"], self.lambda_arns[spec["name"]])
         if spec["uses_knowledge_base"]:
             tools.append(self._kb_tool())
@@ -223,7 +223,7 @@ def runtime_from_env() -> OscarRuntime:
 
     region = os.environ.get("OSCAR_REGION") or os.environ["AWS_REGION"]
     max_tokens = int(os.environ.get("OSCAR_MAX_TOKENS", DEFAULT_MAX_TOKENS))
-    # Required: never run without the guardrail Classic had.
+    # Required: never run without the guardrail.
     guardrail_id = os.environ["GUARDRAIL_ID"]
     guardrail_version = os.environ["GUARDRAIL_VERSION"]
 

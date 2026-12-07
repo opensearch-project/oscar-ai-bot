@@ -1,7 +1,7 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Security advisories tool definitions as plain data, shared by the Classic stack and the AgentCore runtime."""
+"""Security advisories tool definitions as plain data, for AgentCore runtime."""
 
 from typing import Any, Dict, List
 

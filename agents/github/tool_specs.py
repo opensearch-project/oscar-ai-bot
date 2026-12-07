@@ -1,7 +1,7 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""GitHub tool definitions as plain data, shared by the Classic stack and the AgentCore runtime.
+"""GitHub tool definitions as plain data for the AgentCore runtime.
 
 Three tier-tagged groups: contributor (read-only), maintainer (create_tag, create_branch),
 admin (all writes). The Lambda enforces authorization at runtime via group gate + function gate.

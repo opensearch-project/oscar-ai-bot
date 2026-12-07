@@ -21,9 +21,9 @@ ALL_AGENTS = [JenkinsAgent(), MetricsAgent(), SecurityAdvisoriesAgent(), GitHubA
 
 
 @pytest.mark.parametrize("agent", ALL_AGENTS, ids=[a.name for a in ALL_AGENTS])
-class TestAgentSpecMatchesClassic:
+class TestAgentSpecExport:
 
-    def test_prompts_and_routing_match_classic(self, agent):
+    def test_prompts_and_routing_are_exported(self, agent):
         spec = build_agent_spec(agent)
         assert spec["name"] == agent.name
         assert spec["model_id"] == agent.get_foundation_model()

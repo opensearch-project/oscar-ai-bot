@@ -90,7 +90,7 @@ class QueryProcessor:
 
         # One attempt only. A retry could repeat a write action (trigger a job, merge a PR)
         # that already ran. AgentCore starts a fresh session by itself when the old one has
-        # expired, so Classic's session-expired fallbacks aren't needed.
+        # expired, so no session-expired fallback is needed.
         try:
             response, new_session_id, needs_confirmation = self.bedrock_agent.invoke_agent(
                 query_to_send, privilege, session_id, session_attributes,

@@ -7,10 +7,10 @@ Action-group Lambdas
 --------------------
 Call OSCAR's existing action-group Lambdas from the AgentCore runtime.
 
-The Lambdas were written for Bedrock Agents Classic. They read the Classic
-action-group event (actionGroup, function, parameters, sessionAttributes) and
-return the Classic response envelope. This module builds that same event and
-unwraps that same response, so the Lambdas need no changes.
+The Lambdas read the Bedrock action-group event (actionGroup, function,
+parameters, sessionAttributes) and return the action-group response envelope.
+This module builds that event and unwraps that response, so the Lambdas need
+no changes.
 
 sessionAttributes carry the caller's identity (requester, approver, admin flags,
 Slack channel). They come from the invocation payload set by the Slack bot,
@@ -31,8 +31,8 @@ class ActionLambdaError(RuntimeError):
     """The action-group Lambda raised instead of returning a response."""
 
 
-def _classic_value(value: Any) -> str:
-    """Bedrock Classic sends every parameter value as a string; booleans as 'true'/'false'."""
+def _action_group_value(value: Any) -> str:
+    """Action-group parameter values are strings; booleans are 'true'/'false'."""
     if isinstance(value, bool):
         return "true" if value else "false"
     return str(value)
@@ -45,13 +45,13 @@ def build_event(
     param_types: Dict[str, str],
     session_attributes: Dict[str, str],
 ) -> Dict[str, Any]:
-    """Build the event Bedrock Agents Classic would send for this tool call."""
+    """Build the action-group event the Lambdas expect for this tool call."""
     return {
         "messageVersion": "1.0",
         "actionGroup": action_group,
         "function": function,
         "parameters": [
-            {"name": name, "type": param_types.get(name, "string"), "value": _classic_value(value)}
+            {"name": name, "type": param_types.get(name, "string"), "value": _action_group_value(value)}
             for name, value in params.items()
             if value is not None
         ],
@@ -61,7 +61,7 @@ def build_event(
 
 
 def parse_response(payload: Dict[str, Any]) -> str:
-    """Return the text body from a Classic action-group response."""
+    """Return the text body from an action-group response."""
     try:
         return payload["response"]["functionResponse"]["responseBody"]["TEXT"]["body"]
     except (KeyError, TypeError) as exc:
@@ -107,7 +107,7 @@ def load_specs(specs_dir: Path) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
 
 
 def input_schema(function_spec: Dict[str, Any]) -> Dict[str, Any]:
-    """JSON Schema for one function, built from its Classic parameter definitions."""
+    """JSON Schema for one function, built from its parameter definitions."""
     params = function_spec["parameters"]
     return {
         "type": "object",
@@ -150,7 +150,7 @@ def make_action_tool(
     def tool_function(tool_use: Dict[str, Any], **invocation_state: Any) -> Dict[str, Any]:
         session_attributes = invocation_state.get("session_attributes", {})
         oscar_ctx = invocation_state.get("oscar_ctx", {})
-        # Only declared parameters are forwarded, as Classic did; anything else the
+        # Only declared parameters are forwarded; anything else the
         # model invents (e.g. a fake requester_user_id) is dropped.
         params = {k: v for k, v in tool_use.get("input", {}).items() if k in param_types}
         try:
@@ -175,7 +175,7 @@ def make_action_tool(
     return tool_spec, tool_function
 
 # ----------------------------------------------------------------------------
-# Knowledge base search (replaces the knowledge base attached to Classic agents)
+# Knowledge base search
 # ----------------------------------------------------------------------------
 
 

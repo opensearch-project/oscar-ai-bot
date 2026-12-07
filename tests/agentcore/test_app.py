@@ -24,7 +24,7 @@ PRIVILEGED_ATTRS = {"access_tier": "privileged", "requester_user_id": "U123", "r
 
 
 class FakeLambda:
-    """Records invocations and answers like a Classic action-group Lambda."""
+    """Records invocations and answers like an action-group Lambda."""
 
     def __init__(self, body="ok"):
         self.body = body
@@ -112,14 +112,14 @@ class TestSupervisorTools:
         names = runtime._build_supervisor("limited").tool_names
         assert set(names) == {"Metrics-Specialist", "GitHub-Specialist", "search_knowledge_base"}
 
-    def test_guardrail_matches_classic(self, runtime):
+    def test_guardrail_placement(self, runtime):
         assert runtime._build_supervisor("privileged").model["guardrail"] is True
         assert runtime._build_supervisor("limited").model["guardrail"] is True
         specs = {s["name"]: s for s in runtime.specialists}
         assert runtime._build_specialist(specs["github"]).model["guardrail"] is True
         assert runtime._build_specialist(specs["jenkins"]).model["guardrail"] is False
 
-    def test_specialist_kb_matches_classic(self, runtime):
+    def test_specialist_kb_placement(self, runtime):
         specs = {s["name"]: s for s in runtime.specialists}
         for name, spec in specs.items():
             has_kb = "search_knowledge_base" in runtime._build_specialist(spec).tool_names

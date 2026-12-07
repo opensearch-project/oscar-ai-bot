@@ -125,7 +125,7 @@ class TestLambdaStack:
         permissions = template.find_resources("AWS::Lambda::Permission")
         assert not [p for p in permissions.values() if p["Properties"]["Principal"] == "bedrock.amazonaws.com"]
 
-    def test_supervisor_env_has_no_classic_agent_settings(self, template):
+    def test_supervisor_env_has_no_bedrock_agent_settings(self, template):
         functions = template.find_resources("AWS::Lambda::Function", {
             "Properties": {"FunctionName": "oscar-supervisor-agent-dev"}})
         variables = next(iter(functions.values()))["Properties"]["Environment"]["Variables"]

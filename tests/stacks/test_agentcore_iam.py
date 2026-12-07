@@ -73,7 +73,7 @@ class TestSlackBotAccess:
         assert _as_list(stmt["Action"]) == ["bedrock-agentcore:InvokeAgentRuntime"]
         assert sorted(_as_list(stmt["Resource"])) == sorted([RUNTIME, f"{RUNTIME}/runtime-endpoint/*"])
 
-    def test_bot_can_no_longer_call_classic(self, bot_statements):
+    def test_bot_cannot_invoke_bedrock_agents(self, bot_statements):
         actions = [a for s in bot_statements.values() for a in _as_list(s["Action"])]
         assert not any("InvokeAgent" == a.split(":")[1] for a in actions)
         assert "BedrockAgentInvocation" not in bot_statements

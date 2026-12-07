@@ -1,6 +1,6 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Supervisor agent instructions, shared by the Classic stack and the AgentCore runtime."""
+"""Supervisor agent instructions for the AgentCore runtime."""
 
 from typing import Any, Dict, List
 

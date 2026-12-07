@@ -1,7 +1,7 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Metrics tool definitions as plain data, shared by the Classic stack and the AgentCore runtime."""
+"""Metrics tool definitions as plain data for the AgentCore runtime."""
 
 from typing import Any, Dict, List
 

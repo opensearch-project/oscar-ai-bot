@@ -1,7 +1,7 @@
 # Copyright OpenSearch Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The AgentCore runtime must call action-group Lambdas exactly as Bedrock Classic did."""
+"""The AgentCore runtime calls action-group Lambdas with the event format they expect."""
 
 import importlib.util
 import io
@@ -21,7 +21,7 @@ ARN = "arn:aws:lambda:us-east-1:123456789012:function:oscar-jenkins"
 ATTRS = {"requester_user_id": "U123", "requester_is_admin": "True", "slack_channel": "C1"}
 
 
-def _classic_response(body: str) -> dict:
+def _action_group_response(body: str) -> dict:
     return {
         "messageVersion": "1.0",
         "response": {
@@ -65,7 +65,7 @@ class TestBuildEvent:
             {"name": "build_number", "type": "string", "value": "42"},
         ]
 
-    def test_values_are_strings_like_classic(self):
+    def test_values_are_sent_as_strings(self):
         event = build_event("g", "f", {"age_days": 60, "release_components": True, "off": False},
                             {"age_days": "integer", "release_components": "boolean", "off": "boolean"}, {})
         assert [p["value"] for p in event["parameters"]] == ["60", "true", "false"]
@@ -85,7 +85,7 @@ class TestBuildEvent:
 class TestInvokeActionLambda:
 
     def test_round_trip(self):
-        client = FakeLambda(_classic_response("Build #42: SUCCESS"))
+        client = FakeLambda(_action_group_response("Build #42: SUCCESS"))
         text, needs_confirmation = invoke_action_lambda(
             client, ARN, "jenkinsOperations", "get_build_status",
             {"job_name": "docker-scan", "build_number": "42"}, {}, ATTRS)
@@ -97,7 +97,7 @@ class TestInvokeActionLambda:
         assert json.loads(call["Payload"])["sessionAttributes"] == ATTRS
 
     def test_confirmation_marker_is_detected(self):
-        client = FakeLambda(_classic_response(f"{CONFIRMATION_MARKER} second approver needed"))
+        client = FakeLambda(_action_group_response(f"{CONFIRMATION_MARKER} second approver needed"))
         _, needs_confirmation = invoke_action_lambda(client, ARN, "g", "trigger_job", {}, {}, ATTRS)
         assert needs_confirmation is True
 
@@ -153,7 +153,7 @@ class TestSpecs:
         assert sorted(a["name"] for a in specialists) == ["SecurityAdvisories", "github", "jenkins", "metrics"]
         assert set(supervisors) == {"privileged", "limited"}
 
-    def test_input_schema_mirrors_classic_parameters(self, exported_specs):
+    def test_input_schema_mirrors_parameters(self, exported_specs):
         _, fn = _function(exported_specs, "SecurityAdvisories", "query_vulnerabilities")
         schema = input_schema(fn)
         assert schema["type"] == "object"
@@ -168,16 +168,16 @@ class TestSpecs:
 
 class TestMakeActionTool:
 
-    def test_spec_keeps_classic_name_and_description(self, exported_specs):
+    def test_spec_keeps_name_and_description(self, exported_specs):
         group, fn = _function(exported_specs, "jenkins", "trigger_job")
-        spec, tool_fn = make_action_tool(FakeLambda(_classic_response("ok")), ARN, group, fn)
+        spec, tool_fn = make_action_tool(FakeLambda(_action_group_response("ok")), ARN, group, fn)
         assert spec["name"] == "trigger_job" == tool_fn.__name__
         assert spec["description"] == fn["description"]
         assert spec["inputSchema"]["json"]["required"] == ["job_name", "confirmed"]
 
     def test_identity_comes_from_invocation_state_not_model_input(self, exported_specs):
         group, fn = _function(exported_specs, "jenkins", "get_build_status")
-        client = FakeLambda(_classic_response("SUCCESS"))
+        client = FakeLambda(_action_group_response("SUCCESS"))
         _, tool_fn = make_action_tool(client, ARN, group, fn)
         model_input = {"job_name": "docker-scan", "build_number": "7", "requester_user_id": "U_FAKE"}
         result = tool_fn({"toolUseId": "t1", "input": model_input}, session_attributes=ATTRS, oscar_ctx={})
@@ -189,7 +189,7 @@ class TestMakeActionTool:
 
     def test_confirmation_sets_flag_on_request_context(self, exported_specs):
         group, fn = _function(exported_specs, "jenkins", "trigger_job")
-        _, tool_fn = make_action_tool(FakeLambda(_classic_response(CONFIRMATION_MARKER)), ARN, group, fn)
+        _, tool_fn = make_action_tool(FakeLambda(_action_group_response(CONFIRMATION_MARKER)), ARN, group, fn)
         ctx: dict = {}
         tool_fn({"toolUseId": "t1", "input": {}}, session_attributes=ATTRS, oscar_ctx=ctx)
         assert ctx == {"needs_confirmation": True}
