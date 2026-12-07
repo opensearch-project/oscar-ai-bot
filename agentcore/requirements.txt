@@ -5,3 +5,5 @@ bedrock-agentcore==1.28.0
 strands-agents==1.67.0
 boto3==1.44.11
 botocore==1.44.11
+mcp==1.30.0
+wrapt==2.5.2
