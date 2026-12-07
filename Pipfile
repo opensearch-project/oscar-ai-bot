@@ -31,8 +31,6 @@ hypothesis = "~=6.155"
 strands-agents = "==1.67.0"
 mcp = "==1.30.0"
 wrapt = "==2.5.2"
-httpx = "==0.28.1"
-pyyaml = "==6.0.3"
 
 [requires]
 python_version = "3.12"
