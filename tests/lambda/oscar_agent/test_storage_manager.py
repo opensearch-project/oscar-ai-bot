@@ -2,12 +2,26 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for StorageManager using moto DynamoDB."""
 
+import importlib.util
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import boto3
 import pytest
 from moto import mock_aws
+
+# tests/lambda/conftest.py puts oscar-communication-handler first on sys.path,
+# so a plain `import context_storage` resolves the wrong Lambda's module.
+_CONTEXT_STORAGE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / 'lambda' / 'oscar-agent' / 'context_storage.py'
+)
+_spec = importlib.util.spec_from_file_location(
+    'oscar_agent_context_storage', _CONTEXT_STORAGE_PATH,
+)
+context_storage = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(context_storage)
 
 
 @pytest.fixture
@@ -22,14 +36,13 @@ def storage():
             BillingMode='PAY_PER_REQUEST',
         )
 
-        mock_config = patch('context_storage.config')
+        mock_config = patch.object(context_storage, 'config')
         cfg = mock_config.start()
         cfg.region = 'us-east-1'
         cfg.context_table_name = 'test-context'
         cfg.context_ttl = 604800
 
-        from context_storage import StorageManager
-        sm = StorageManager(region='us-east-1')
+        sm = context_storage.StorageManager(region='us-east-1')
 
         yield sm
         mock_config.stop()
@@ -93,6 +106,28 @@ class TestGetContextForQuery:
         assert 'User: what is opensearch?' in result
         assert 'Assistant: A search engine.' in result
 
+    def test_formats_with_speaker_labels(self, storage):
+        ctx = {'session_id': 's1', 'history': [
+            {'query': 'create a tag', 'response': 'Confirm?', 'user_id': 'U_REQ'},
+            {'query': 'yes', 'response': 'Done.', 'user_id': 'U_APP'},
+        ]}
+        storage.store_context('key1', ctx)
+        result = storage.get_context_for_query('key1')
+        assert 'User <U_REQ>: create a tag' in result
+        assert 'User <U_APP>: yes' in result
+
+    def test_privileged_turns_do_not_leak_to_limited_users(self, storage):
+        ctx = {'session_id': 's1', 'history': [
+            {'query': 'secret CVE details', 'response': 'CVE-2026-1234',
+             'user_id': 'U_ADMIN', 'privileged': True},
+            {'query': 'hello', 'response': 'hi', 'user_id': 'U_LIMITED'},
+        ]}
+        storage.store_context('key1', ctx)
+        result = storage.get_context_for_query('key1', privileged=False)
+        assert 'U_ADMIN' not in result
+        assert 'secret CVE' not in result
+        assert 'User <U_LIMITED>: hello' in result
+
     def test_no_context_returns_empty_string(self, storage):
         assert storage.get_context_for_query('nonexistent') == ''
 
@@ -117,6 +152,16 @@ class TestUpdateContext:
     def test_new_session_id_takes_precedence(self, storage):
         result = storage.update_context('key1', 'q', 'r', 'old-sess', 'new-sess')
         assert result['session_id'] == 'new-sess'
+
+    def test_stores_speaker_and_session_privilege(self, storage):
+        result = storage.update_context(
+            'key1', 'q', 'r', None, 'sess-new', user_id='U1', privileged=True,
+        )
+        assert result['history'][0]['user_id'] == 'U1'
+        assert result['session_privilege'] is True
+        stored = storage.get_context('key1')
+        assert stored['history'][0]['user_id'] == 'U1'
+        assert stored['session_privilege'] is True
 
 
 class TestStoreBotMessageContext:

@@ -17,6 +17,7 @@ from typing import Dict, Optional, Tuple
 from bedrock.agent_invoker import BedrockAgentCore
 from bedrock.error_handler import AgentErrorHandler
 from config import config
+from conversation_format import is_assistant_turn, is_turn_start
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +53,12 @@ class QueryProcessor:
         Process a query with intelligent routing and context management.
 
         This method implements a multi-attempt strategy:
-        1. Try with session_id if available (with context if provided)
+        1. Try with session_id if available (the session already holds history)
         2. Try with context summary but no session_id
         3. Try with plain query as fallback
+
+        Context is never sent alongside a session: the session transcript
+        already contains prior turns, and sending both duplicates them.
 
         Access tier separation is handled entirely at the supervisor agent level:
         - Privileged users are routed to the privileged supervisor (full capabilities)
@@ -88,19 +92,14 @@ class QueryProcessor:
         # knowledge base integration and collaborator agents, so we just
         # need to invoke it directly
 
-        # First attempt: Try with session_id if available
+        # First attempt: Try with session_id if available.
+        # The session already contains prior turns, so do not prepend
+        # context_summary here. Sending both duplicates every turn in the
+        # model's prompt and amplifies repeated rejection patterns.
         if session_id:
             try:
-                # Check if we also have context_summary - if so, use enhanced query WITH session_id
-                if context_summary and context_summary.strip():
-                    enhanced_query = f"Previous conversation context:\n{context_summary}\n\nCurrent question: {query}"
-                    logger.info(f"AGENT_QUERY: Attempting enhanced query WITH session_id: {session_id}, context_len={len(context_summary)}")
-                    logger.info(f"AGENT_QUERY: Enhanced query length: {len(enhanced_query)} characters")
-                    response, returned_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(enhanced_query, privilege, session_id, session_attributes)
-                else:
-                    # No context available, use plain query with session_id
-                    logger.info(f"AGENT_QUERY: Attempting plain query with session_id: {session_id} (no context available)")
-                    response, returned_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(query, privilege, session_id, session_attributes)
+                logger.info(f"AGENT_QUERY: Attempting plain query with session_id: {session_id} (session holds history)")
+                response, returned_session_id, saw_trace_confirmation = self.bedrock_agent.invoke_agent(query, privilege, session_id, session_attributes)
 
                 # Ensure we return the session ID (either returned or original)
                 final_session_id = returned_session_id or session_id
@@ -163,11 +162,11 @@ class QueryProcessor:
         while i < len(lines):
             line = lines[i]
 
-            if line.startswith('Assistant:'):
+            if is_assistant_turn(line):
                 # Collect the full assistant turn (may span multiple lines)
                 block = [line]
                 i += 1
-                while i < len(lines) and not lines[i].startswith(('User:', 'Assistant:')):
+                while i < len(lines) and not is_turn_start(lines[i]):
                     block.append(lines[i])
                     i += 1
 

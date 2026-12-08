@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional
 
 import boto3
 from config import config
+from conversation_format import format_assistant_turn, format_user_turn
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +157,10 @@ class StorageManager(StorageInterface):
             thread_key: Thread identifier.
             privileged: If False, exclude turns from privileged users to prevent
                 context leakage of sensitive data (e.g. CVE details) to limited users.
+
+        Turns are speaker-labelled (``User <U123>: ...``) so the model can
+        distinguish participants. Entries written before speaker tracking fall
+        back to the legacy ``User: ...`` format.
         """
         try:
             context = self.get_context(thread_key)
@@ -172,7 +177,9 @@ class StorageManager(StorageInterface):
                     continue
                 query = entry.get("query", "")
                 response = entry.get("response", "")
-                context_lines.extend([f"User: {query}", f"Assistant: {response}", ""])
+                user_turn = format_user_turn(entry.get("user_id", ""), query)
+                assistant_turn = format_assistant_turn(response)
+                context_lines.extend([user_turn, assistant_turn, ""])
 
             return "\n".join(context_lines)
 
@@ -195,11 +202,15 @@ class StorageManager(StorageInterface):
                     "thread_user_ids": [],
                 }
 
-            # Update session ID - prefer new_session_id, but keep existing if new one is None
+            # Update session ID - prefer new_session_id, but keep existing if new one is None.
+            # Remember which privilege tier owns the session: reuse across tiers
+            # could mix transcripts or silently drop context.
             if new_session_id:
                 context["session_id"] = new_session_id
+                context["session_privilege"] = privileged
             elif session_id and not context.get("session_id"):
                 context["session_id"] = session_id
+                context["session_privilege"] = privileged
 
             # Track authenticated user IDs in thread order (for 2PR provenance)
             if user_id:
@@ -211,11 +222,14 @@ class StorageManager(StorageInterface):
             if "history" not in context:
                 context["history"] = []
 
-            # Append to history with privilege marker for context isolation
+            # Append to history with the authenticated speaker and privilege marker.
+            # The speaker ID lets the model distinguish requester/approver turns;
+            # the privilege marker keeps privileged turns out of limited context.
             new_entry = {
                 "query": query,
                 "response": response,
                 "timestamp": int(time.time()),
+                "user_id": user_id or "",
                 "privileged": privileged,
             }
             context["history"].append(new_entry)

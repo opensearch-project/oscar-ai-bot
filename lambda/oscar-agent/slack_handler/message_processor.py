@@ -14,6 +14,7 @@ from typing import Callable
 
 import boto3
 from config import config
+from conversation_format import format_user_turn
 from input_validator import InputValidationError, validate_and_sanitize
 from oscar_shared.approval_guard import CONFIRMATION_MARKER
 from oscar_shared.auth_policy import derive_tier
@@ -513,20 +514,31 @@ class MessageProcessor:
 
             # Get context from storage and format for query
             stored_context = self.storage.get_context(thread_key)
-            session_id = stored_context.get("session_id") if stored_context else None
 
             # Determine privilege before fetching context — non-privileged users
             # must not see privileged turns (context isolation, SSC-8).
             privilege = self.is_fully_authorized_user(user_id)
+
+            # Only reuse a session created for this privilege tier. Sessions are
+            # agent-specific, and a tier switch must rebuild from stored context
+            # rather than silently losing turns or mixing transcripts.
+            session_id = None
+            if stored_context and stored_context.get('session_privilege') == privilege:
+                session_id = stored_context.get('session_id')
 
             # Get formatted context for the query (filtered by privilege tier)
             formatted_context = self.storage.get_context_for_query(thread_key, privileged=privilege)
             if parent_context:
                 formatted_context = parent_context + "\n" + formatted_context if formatted_context else parent_context
 
+            # Attribute the turn to its authenticated sender in the agent transcript.
+            # Stored context uses the same format, so the session and fallback
+            # paths agree on who said what. Keep the raw query for storage.
+            agent_query = format_user_turn(user_id, query)
+
             # Query OSCAR agent with timeout monitoring (using formatted context)
             response, new_session_id, saw_confirmation_in_trace = self.timeout_handler.query_agent_with_timeout(
-                self.oscar_agent, query, privilege, session_id, formatted_context, channel, reaction_ts,
+                self.oscar_agent, agent_query, privilege, session_id, formatted_context, channel, reaction_ts,
                 start_time, say, thread_ts, user_id, session_attributes=identity_attrs
             )
 
