@@ -23,6 +23,15 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
+import boto3
+from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from botocore.config import Config
+from strands import Agent
+from strands.agent.conversation_manager import NullConversationManager
+from strands.models.bedrock import BedrockModel
+from strands.tools.tools import PythonAgentTool
+from strands.types.tools import ToolFunc, ToolSpec
+
 from agentcore.tools import (ToolFunction, load_specs, make_action_tool,
                              make_kb_tool)
 
@@ -214,13 +223,6 @@ class OscarRuntime:
 # ---------------------------------------------------------------------- wiring
 def runtime_from_env() -> OscarRuntime:
     """Build the runtime from environment variables set by the AgentCore CDK stack."""
-    import boto3
-    from botocore.config import Config
-    from strands import Agent
-    from strands.agent.conversation_manager import NullConversationManager
-    from strands.models.bedrock import BedrockModel
-    from strands.tools.tools import PythonAgentTool
-    from strands.types.tools import ToolFunc, ToolSpec
 
     region = os.environ.get("OSCAR_REGION") or os.environ["AWS_REGION"]
     max_tokens = int(os.environ.get("OSCAR_MAX_TOKENS", DEFAULT_MAX_TOKENS))
@@ -261,7 +263,6 @@ def runtime_from_env() -> OscarRuntime:
 
 def main() -> None:
     """Container entry point: serve /ping and /invocations for AgentCore Runtime."""
-    from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
     logging.basicConfig(level=logging.INFO)
     runtime = runtime_from_env()
