@@ -154,12 +154,6 @@ class TestConfig:
             cfg = mod.Config(validate_required=False)
             assert cfg.enable_2pr is True
 
-    def test_agent_timeout_default_90(self):
-        with patch.dict(os.environ, BASE_ENV, clear=False):
-            mod = _load_real_config_module()
-            cfg = mod.Config(validate_required=False)
-            assert cfg.agent_timeout == 90
-
     def test_regex_patterns_populated(self):
         with patch.dict(os.environ, BASE_ENV, clear=False):
             mod = _load_real_config_module()

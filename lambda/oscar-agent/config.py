@@ -78,10 +78,6 @@ class Config:
         self.enable_dm = os.environ.get('ENABLE_DM', 'false').lower() == 'true'
         self.enable_2pr = os.environ.get('ENABLE_2PR', 'false').lower() == 'true'
 
-        # Agent timeout and retry settings
-        self.agent_timeout = int(os.environ.get('AGENT_TIMEOUT', 90))
-        self.agent_max_retries = int(os.environ.get('AGENT_MAX_RETRIES', 2))
-
         # Timeout thresholds
         self.hourglass_threshold = int(os.environ.get('HOURGLASS_THRESHOLD_SECONDS', 45))
         self.timeout_threshold = int(os.environ.get('TIMEOUT_THRESHOLD_SECONDS', 180))

@@ -608,7 +608,7 @@ class OscarLambdaStack(Stack):
 
     # Keys to pass through from .env to Lambda (if set). Lambda config.py has its own defaults.
     _AGENT_ENV_KEYS = [
-        "ENABLE_DM", "ENABLE_2PR", "CONTEXT_TTL", "AGENT_TIMEOUT", "AGENT_MAX_RETRIES",
+        "ENABLE_DM", "ENABLE_2PR", "CONTEXT_TTL",
         "HOURGLASS_THRESHOLD_SECONDS", "TIMEOUT_THRESHOLD_SECONDS",
         "MAX_WORKERS", "MAX_ACTIVE_QUERIES", "MONITOR_INTERVAL_SECONDS",
         "SLACK_HANDLER_THREAD_NAME_PREFIX",
