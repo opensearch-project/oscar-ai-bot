@@ -35,6 +35,7 @@ from strands.types.tools import ToolFunc, ToolSpec
 from agentcore.tools import (ToolFunction, load_specs, make_action_tool,
                              make_kb_tool)
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -263,8 +264,6 @@ def runtime_from_env() -> OscarRuntime:
 
 def main() -> None:
     """Container entry point: serve /ping and /invocations for AgentCore Runtime."""
-
-    logging.basicConfig(level=logging.INFO)
     runtime = runtime_from_env()
     app = BedrockAgentCoreApp()
 
