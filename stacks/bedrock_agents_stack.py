@@ -71,7 +71,7 @@ class OscarAgentsStack(Stack):
         image = ecr_assets.DockerImageAsset(
             self, "OscarAgentCoreImage",
             directory=str(AGENTCORE_DIR),
-            platform=ecr_assets.Platform.LINUX_ARM64,
+            platform=ecr_assets.Platform.LINUX_AMD64,
         )
 
         policy_definitions = OscarPolicyDefinitions(self.account, self.region, self.env_name)
@@ -125,6 +125,10 @@ class OscarAgentsStack(Stack):
                 "GUARDRAIL_VERSION": self.guardrail_version.attr_version,
             },
         )
+        # x86_64 runs only on platform version V2, and the architecture can't be changed
+        # after the runtime is created. CDK 2.235.0 has no fields for these yet.
+        runtime.add_property_override("PlatformVersion", "V2")
+        runtime.add_property_override("CpuConfigurations", [{"Architecture": "X86_64"}])
         runtime.node.add_dependency(role)  # permissions must exist before the runtime starts
 
         agentcore.CfnRuntimeEndpoint(

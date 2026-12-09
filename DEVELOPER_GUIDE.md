@@ -10,7 +10,7 @@ The CDK deploys:
 - **IAM Roles & Policies**: Security and permissions
 - **API Gateway**: Slack integration endpoint
 - **Secrets Manager**: Centralized configuration
-- **AgentCore Runtime**: OSCAR's supervisors and specialists, running as Strands agents in an ARM64 container on Amazon Bedrock AgentCore
+- **AgentCore Runtime**: OSCAR's supervisors and specialists, running as Strands agents in an x86_64 container on Amazon Bedrock AgentCore
 
 ## 📋 CDK Stacks
 
@@ -23,7 +23,7 @@ The CDK deploys:
 | `OscarKnowledgeBaseStack` | Bedrock Knowledge Base | S3 bucket, OpenSearch Serverless collection, document sync Lambda |
 | `OscarLambdaStack` | Compute functions | Supervisor agent, Jenkins agent, metrics agent (VPC-enabled), release notifier (scheduled), shared Lambda layer |
 | `OscarApiGatewayStack` | Slack integration | REST API (`POST /slack/events`) with Lambda proxy integration |
-| `OscarAgentsStack` | AgentCore runtime | Guardrail, AgentCore runtime + `LIVE` endpoint, its execution role and ARM64 image, SSM parameter with the runtime ARN |
+| `OscarAgentsStack` | AgentCore runtime | Guardrail, AgentCore runtime + `LIVE` endpoint, its execution role and x86_64 image, SSM parameter with the runtime ARN |
 | `OscarSecurityMonitoringStack` | Alarms | Security alarms, guardrail / AgentCore error / latency alarms, Slack notifications |
 
 _Please note: Stacks have dependencies on each other and needs to be deployed in a specific order. Check app.py for more details_
@@ -224,14 +224,14 @@ OSCAR's agents run on Amazon Bedrock AgentCore Runtime:
 - **Prompts and tools** live in `agents/supervisor_prompts.py` and `agents/<name>/tool_specs.py`.
   `cdk synth` exports them to `agentcore/specs/*.json` (git-ignored), which go into the image.
 
-**Requirements:** Docker must be running wherever you synth or deploy. The runtime image is `linux/arm64`;
-on x86 machines Docker needs ARM64 emulation (the GitHub deploy workflows enable it with QEMU).
+**Requirements:** Docker must be running wherever you synth or deploy. The runtime image is `linux/amd64`;
+(AgentCore Runtime x86_64, platform version V2); on Apple silicon, Docker Desktop builds it with emulation.
 
 **Run the container locally** (no AWS calls at startup; port published on `127.0.0.1` only):
 
 ```bash
 pipenv run cdk synth -c ENVIRONMENT=dev --quiet          # writes agentcore/specs/
-docker build --platform linux/arm64 -t oscar-agentcore:local agentcore/
+docker build --platform linux/amd64 -t oscar-agentcore:local agentcore/
 docker run --rm -d --name oscar-ac -p 127.0.0.1:8080:8080 \
   -e AWS_REGION=us-east-1 -e GUARDRAIL_ID=dummy -e GUARDRAIL_VERSION=1 -e KNOWLEDGE_BASE_ID=dummy \
   -e OSCAR_LAMBDA_ARNS='{"jenkins":"x","metrics":"x","github":"x","SecurityAdvisories":"x","communication":"x"}' \

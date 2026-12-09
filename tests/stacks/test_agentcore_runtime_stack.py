@@ -86,6 +86,23 @@ def test_runtime_gets_everything_the_container_reads(template):
     assert env["OSCAR_REGION"] == "us-east-1"
 
 
+def test_runtime_runs_x86_64_on_platform_v2(template):
+    # The architecture can't be changed after creation, and x86_64 needs platform V2.
+    props = _only(template, "AWS::BedrockAgentCore::Runtime")
+    assert props["PlatformVersion"] == "V2"
+    assert props["CpuConfigurations"] == [{"Architecture": "X86_64"}]
+
+
+def test_image_is_built_for_the_runtime_architecture():
+    # Every build stage must match the runtime, or the container fails with "exec format error".
+    from_lines = [
+        line for line in (AGENTCORE_DIR / "Dockerfile").read_text().splitlines()
+        if line.startswith("FROM ")
+    ]
+    assert from_lines
+    assert all("--platform=linux/amd64" in line for line in from_lines), from_lines
+
+
 def test_live_endpoint_and_ssm_address(template):
     assert _only(template, "AWS::BedrockAgentCore::RuntimeEndpoint")["Name"] == "LIVE"
     template.has_resource_properties("AWS::SSM::Parameter", {"Name": "/oscar/dev/agentcore/runtime-arn"})

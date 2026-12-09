@@ -60,10 +60,10 @@ oscar-ai-bot/
 │   ├── api_gateway_stack.py        # REST API for Slack
 │   ├── bedrock_agents_stack.py     # Guardrail + AgentCore runtime (supervisors and specialists)
 │   └── security_monitoring_stack.py # Security and AgentCore alarms
-├── agentcore/                      # AgentCore runtime container (Strands agents, ARM64 image)
+├── agentcore/                      # AgentCore runtime container (Strands agents, x86_64 image)
 │   ├── app.py                      # Supervisors per access tier, specialists as tools
 │   ├── tools.py                    # Bridge to the tool Lambdas and the knowledge base
-│   └── Dockerfile                  # ARM64, non-root image built by cdk deploy
+│   └── Dockerfile                  #  x86_64, non-root image built by cdk deploy
 ├── lambda/                         # Lambda function source code
 │   ├── oscar-agent/                # Main Slack bot handler
 │   ├── oscar-communication-handler/ # Messaging tool (send_automated_message)

@@ -1,15 +1,15 @@
-# OSCAR AgentCore runtime image. AgentCore Runtime requires linux/arm64.
+# OSCAR AgentCore runtime image: linux/amd64, run on AgentCore Runtime x86_64 (platform V2).
 # Build context is the agentcore/ directory; export the specs first so
 # agentcore/specs/*.json exists.
 
-FROM --platform=linux/arm64 python:3.12.12-slim AS builder
+FROM --platform=linux/amd64 python:3.12.12-slim AS builder
 WORKDIR /app
 RUN python -m venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-FROM --platform=linux/arm64 python:3.12.12-slim
+FROM --platform=linux/amd64 python:3.12.12-slim
 RUN useradd --system --uid 1001 --no-create-home oscar
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
