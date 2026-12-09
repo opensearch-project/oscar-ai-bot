@@ -27,6 +27,7 @@ from agentcore.tools import (ToolFunction, load_specs, make_action_tool,
                              make_kb_tool)
 
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
 TIERS = ("privileged", "limited")
 DEFAULT_TIER = "limited"  # unknown or missing tier gets the least access
