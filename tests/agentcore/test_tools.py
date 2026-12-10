@@ -234,7 +234,7 @@ class TestKnowledgeBaseTool:
     def test_returns_passages_with_sources(self):
         client = FakeAgentRuntime({"retrievalResults": [
             {"content": {"text": "Cut the RC branch first."},
-             "location": {"type": "S3", "s3Location": {"uri": "s3://docs/release.md"}}},
+             "location": {"type": "S3", "s3Location": {"uri": "s3://oscar-docs-bucket/opensearch-build/release.md"}}},
             {"content": {"text": "Then run the build."}, "location": {}},
         ]})
         spec, tool_fn = make_kb_tool(client, "KB123")
@@ -247,8 +247,22 @@ class TestKnowledgeBaseTool:
         }]
         text = result["content"][0]["text"]
         assert result["status"] == "success"
-        assert "[1] Source: s3://docs/release.md\nCut the RC branch first." in text
+        assert "[1] Source: opensearch-build/release.md\nCut the RC branch first." in text
         assert "[2] Source: unknown source\nThen run the build." in text
+
+    def test_bucket_name_never_reaches_the_model(self):
+        client = FakeAgentRuntime({"retrievalResults": [
+            {"content": {"text": "Nested doc."},
+             "location": {"type": "S3", "s3Location": {"uri": "s3://oscar-docs-bucket/a/b/c.md"}}},
+            {"content": {"text": "Bucket only."},
+             "location": {"type": "S3", "s3Location": {"uri": "s3://oscar-docs-bucket"}}},
+        ]})
+        _, tool_fn = make_kb_tool(client, "KB123")
+        text = tool_fn({"toolUseId": "t1", "input": {"query": "docs"}})["content"][0]["text"]
+        assert "[1] Source: a/b/c.md\nNested doc." in text
+        assert "[2] Source: unknown source\nBucket only." in text
+        assert "oscar-docs-bucket" not in text
+        assert "s3://" not in text
 
     def test_no_results(self):
         _, tool_fn = make_kb_tool(FakeAgentRuntime(), "KB123")

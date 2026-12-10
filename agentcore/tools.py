@@ -188,12 +188,9 @@ KB_DEFAULT_RESULTS = 5
 
 
 def _source(result: Dict[str, Any]) -> str:
-    location = result.get("location", {})
-    return (
-        location.get("s3Location", {}).get("uri")
-        or location.get("webLocation", {}).get("url")
-        or "unknown source"
-    )
+    """Document path to cite, without the S3 bucket, so the bucket name never reaches the model or Slack."""
+    uri = result.get("location", {}).get("s3Location", {}).get("uri", "")
+    return uri.removeprefix("s3://").partition("/")[2] or "unknown source"
 
 
 def make_kb_tool(
