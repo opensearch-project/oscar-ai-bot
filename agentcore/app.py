@@ -222,7 +222,7 @@ class OscarRuntime:
 def runtime_from_env() -> OscarRuntime:
     """Build the runtime from environment variables set by the AgentCore CDK stack."""
 
-    region = os.environ.get("OSCAR_REGION") or os.environ["AWS_REGION"]
+    region = os.environ["AWS_REGION"]
     max_tokens = int(os.environ.get("OSCAR_MAX_TOKENS", DEFAULT_MAX_TOKENS))
     # Required: never run without the guardrail.
     guardrail_id = os.environ["GUARDRAIL_ID"]

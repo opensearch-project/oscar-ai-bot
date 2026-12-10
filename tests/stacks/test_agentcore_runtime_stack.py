@@ -82,8 +82,7 @@ def test_runtime_is_public_http_iam_only_with_10_minute_idle_timeout(template):
 
 def test_runtime_gets_everything_the_container_reads(template):
     env = _only(template, "AWS::BedrockAgentCore::Runtime")["EnvironmentVariables"]
-    assert set(env) == {"OSCAR_REGION", "OSCAR_LAMBDA_ARNS", "KNOWLEDGE_BASE_ID", "GUARDRAIL_ID", "GUARDRAIL_VERSION"}
-    assert env["OSCAR_REGION"] == "us-east-1"
+    assert set(env) == {"OSCAR_LAMBDA_ARNS", "KNOWLEDGE_BASE_ID", "GUARDRAIL_ID", "GUARDRAIL_VERSION"}
 
 
 def test_runtime_runs_x86_64_on_platform_v2(template):

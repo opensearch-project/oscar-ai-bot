@@ -112,7 +112,6 @@ class OscarAgentsStack(Stack):
                 idle_runtime_session_timeout=AGENTCORE_IDLE_SESSION_TIMEOUT_SECONDS,
             ),
             environment_variables={
-                "OSCAR_REGION": self.region,
                 "OSCAR_LAMBDA_ARNS": self.to_json_string(lambda_arns),
                 "KNOWLEDGE_BASE_ID": self.knowledge_base_id,
                 "GUARDRAIL_ID": self.guardrail.attr_guardrail_id,
