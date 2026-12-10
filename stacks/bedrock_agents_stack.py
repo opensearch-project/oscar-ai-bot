@@ -29,7 +29,6 @@ from constructs import Construct
 from utils.agentcore_export import SUPERVISOR_MODEL, write_specs
 from utils.guardrail import create_guardrail
 
-from .bedrock_agent_details import get_ssm_param_paths
 from .policy_definitions import OscarPolicyDefinitions
 
 logger = logging.getLogger(__name__)
@@ -147,7 +146,7 @@ class OscarAgentsStack(Stack):
 
         ssm.StringParameter(
             self, "AgentCoreRuntimeArnParam",
-            parameter_name=get_ssm_param_paths(self.env_name)["agentcore_runtime_arn"],
+            parameter_name=self.lambda_stack.get_agentcore_runtime_arn_param_path(self.env_name),
             string_value=runtime.attr_agent_runtime_arn,
             description=f"OSCAR AgentCore runtime ARN for {self.env_name}",
         )

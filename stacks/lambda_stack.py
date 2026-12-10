@@ -25,8 +25,6 @@ from aws_cdk import aws_logs as logs
 from aws_cdk.aws_lambda_python_alpha import PythonFunction
 from constructs import Construct
 
-from .bedrock_agent_details import get_ssm_param_paths
-
 logger = logging.getLogger(__name__)
 
 
@@ -48,6 +46,11 @@ class OscarLambdaStack(Stack):
     @classmethod
     def get_github_webhook_handler_function_name(cls, env: str) -> str:
         return f"{cls.GITHUB_WEBHOOK_HANDLER_LAMBDA_FUNCTION_NAME}-{env}"
+
+    @classmethod
+    def get_agentcore_runtime_arn_param_path(cls, env: str) -> str:
+        """SSM parameter the Slack bot reads the AgentCore runtime ARN from."""
+        return f"/oscar/{env}/agentcore/runtime-arn"
 
     def __init__(
         self,
@@ -632,12 +635,11 @@ class OscarLambdaStack(Stack):
         return {k: os.environ[k] for k in keys if k in os.environ}
 
     def _get_main_agent_environment_variables(self) -> Dict[str, str]:
-        params = get_ssm_param_paths(self.env_name)
         env = self._passthrough_env(self._AGENT_ENV_KEYS)
         env.update({
             "CENTRAL_SECRET_NAME": self.secrets_stack.central_env_secret.secret_name,
             "CONTEXT_TABLE_NAME": self.storage_stack.context_table_name,
-            "OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH": params["agentcore_runtime_arn"],
+            "OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH": self.get_agentcore_runtime_arn_param_path(self.env_name),
             "AWS_ACCOUNT_ID": os.environ.get("AWS_ACCOUNT_ID") or os.environ.get("CDK_DEFAULT_ACCOUNT", ""),
         })
         if self.storage_stack.identity_table:
