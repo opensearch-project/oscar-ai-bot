@@ -122,8 +122,8 @@ class TestInvokeAgent:
     def test_runtime_rejection_is_raised(self, make_core):
         from bedrock.agent_invoker import AgentRequestRejectedError
         core, client, _ = make_core()
-        client.invoke_agent_runtime.return_value = _reply({'error': 'prompt exceeds 20000 characters'})
-        with pytest.raises(AgentRequestRejectedError, match='20000'):
+        client.invoke_agent_runtime.return_value = _reply({'error': 'prompt must be a non-empty string'})
+        with pytest.raises(AgentRequestRejectedError, match='non-empty'):
             core.invoke_agent('q', True)
 
     def test_slow_answers_are_logged_for_the_latency_alarm(self, make_core, caplog):

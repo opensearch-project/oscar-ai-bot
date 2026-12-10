@@ -34,7 +34,7 @@ class RuntimeNotReadyError(RuntimeError):
 
 
 class AgentRequestRejectedError(ValueError):
-    """The runtime rejected the request (for example, the prompt was too long)."""
+    """The runtime rejected the request (for example, an empty prompt)."""
 
 
 class BedrockAgentCore:

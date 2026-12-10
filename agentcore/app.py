@@ -41,7 +41,6 @@ logger.setLevel(logging.INFO)
 
 TIERS = ("privileged", "limited")
 DEFAULT_TIER = "limited"  # unknown or missing tier gets the least access
-MAX_PROMPT_CHARS = 20_000
 MAX_CACHED_SESSIONS = 100
 DEFAULT_MAX_TOKENS = 8192  # room for the model's thinking plus the answer
 SPECIALIST_GUARDRAIL = {"github"}  # the only specialist that handles untrusted external content
@@ -189,8 +188,6 @@ class OscarRuntime:
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             return {"error": "prompt must be a non-empty string"}
-        if len(prompt) > MAX_PROMPT_CHARS:
-            return {"error": f"prompt exceeds {MAX_PROMPT_CHARS} characters"}
         raw_attrs = payload.get("session_attributes") or {}
         if not isinstance(raw_attrs, dict):
             return {"error": "session_attributes must be an object"}

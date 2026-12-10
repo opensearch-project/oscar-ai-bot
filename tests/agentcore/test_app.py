@@ -211,11 +211,16 @@ class TestHandle:
 
     @pytest.mark.parametrize("payload", [
         {}, {"prompt": ""}, {"prompt": "  "}, {"prompt": 5},
-        {"prompt": "x" * 20_001}, {"prompt": "hi", "session_attributes": ["not", "a", "dict"]},
+        {"prompt": "hi", "session_attributes": ["not", "a", "dict"]},
     ])
     def test_invalid_payload_is_rejected(self, runtime, payload):
         assert "error" in runtime.handle(payload, "session-1")
         assert not runtime._sessions
+
+    def test_long_thread_prompt_is_accepted(self, runtime):
+        # The Slack bot prepends the thread summary, which grows with every turn.
+        out = runtime.handle({"prompt": "x" * 25_000, "session_attributes": PRIVILEGED_ATTRS}, "session-1")
+        assert "error" not in out
 
     def test_same_session_reuses_its_supervisor(self, runtime):
         runtime.handle({"prompt": "a", "session_attributes": PRIVILEGED_ATTRS}, "s1")
