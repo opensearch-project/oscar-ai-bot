@@ -309,13 +309,14 @@ class OscarPolicyDefinitions:
         guardrail_arn: str,
         knowledge_base_id: str,
         lambda_arns: List[str],
+        image_repository_arn: str,
     ) -> List[iam.PolicyStatement]:
         """
         Least-privilege policies for the OSCAR AgentCore Runtime execution role.
 
         Based on the AgentCore Runtime execution role in the AWS docs, narrowed to
-        OSCAR's own model(s), guardrail, knowledge base and tool Lambdas. ECR pull is
-        granted separately on the image asset's repository. Workload identity
+        OSCAR's own model(s), guardrail, knowledge base, tool Lambdas and image
+        repository. Workload identity
         (GetWorkloadAccessToken*) is omitted because OSCAR uses no OAuth integrations.
         """
         runtime_log_groups = f"arn:aws:logs:{self.region}:{self.account_id}:log-group:/aws/bedrock-agentcore/runtimes"
@@ -341,6 +342,16 @@ class OscarPolicyDefinitions:
                 sid="RetrieveFromOscarKnowledgeBase",
                 actions=["bedrock:Retrieve"],
                 resources=[f"arn:aws:bedrock:{self.region}:{self.account_id}:knowledge-base/{knowledge_base_id}"],
+            ),
+            iam.PolicyStatement(
+                sid="PullOscarImage",
+                actions=["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"],
+                resources=[image_repository_arn],
+            ),
+            iam.PolicyStatement(
+                sid="GetEcrAuthorizationToken",
+                actions=["ecr:GetAuthorizationToken"],
+                resources=["*"],
             ),
             iam.PolicyStatement(
                 sid="InvokeOscarToolLambdas",

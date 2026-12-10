@@ -50,6 +50,9 @@ class OscarPermissionsStack(Stack):
         # Release notifier role
         self.release_notifier_role = self._create_release_notifier_role()
 
+        # AgentCore runtime role (the agents stack attaches its policies)
+        self.agentcore_runtime_role = self._create_agentcore_runtime_role()
+
         # Create agent roles
         self.agent_roles: Dict[str, iam.Role] = {}
         if agents:
@@ -68,6 +71,24 @@ class OscarPermissionsStack(Stack):
             self.export_value(role.role_arn)
             role.add_to_policy(policy_statement)
         return role
+
+    def _create_agentcore_runtime_role(self) -> iam.Role:
+        """Role the OSCAR AgentCore runtime runs as.
+
+        Its policies are attached in the agents stack, because they name resources created
+        after this stack: the guardrail, the tool Lambdas and the image repository.
+        """
+        return iam.Role(
+            self, "OscarAgentCoreRuntimeRole",
+            assumed_by=iam.ServicePrincipal(
+                "bedrock-agentcore.amazonaws.com",
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{self.region}:{self.account}:*"},
+                },
+            ),
+            description=f"Execution role for the OSCAR AgentCore runtime ({self.env_name})",
+        )
 
     def _create_core_lambda_roles(self) -> Dict[str, iam.Role]:
         """Create Lambda execution roles for core (non-agent) functions."""

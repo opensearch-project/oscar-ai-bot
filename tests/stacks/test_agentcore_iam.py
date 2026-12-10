@@ -12,6 +12,7 @@ MODEL = "us.anthropic.claude-sonnet-5-5"
 GUARDRAIL = f"arn:aws:bedrock:{REGION}:{ACCOUNT}:guardrail/abc123"
 LAMBDAS = [f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:oscar-{n}-dev" for n in ("jenkins", "metrics")]
 RUNTIME = f"arn:aws:bedrock-agentcore:{REGION}:{ACCOUNT}:runtime/oscar_dev-*"
+IMAGE_REPO = f"arn:aws:ecr:{REGION}:{ACCOUNT}:repository/cdk-assets"
 
 
 def _as_list(value):
@@ -31,6 +32,7 @@ def definitions():
 def runtime_statements(definitions):
     return _by_sid(definitions.get_agentcore_runtime_policies(
         model_ids=[MODEL, MODEL], guardrail_arn=GUARDRAIL, knowledge_base_id="KB123", lambda_arns=LAMBDAS,
+        image_repository_arn=IMAGE_REPO,
     ))
 
 
@@ -52,10 +54,11 @@ class TestRuntimeRole:
         assert _as_list(runtime_statements["RetrieveFromOscarKnowledgeBase"]["Resource"]) == [
             f"arn:aws:bedrock:{REGION}:{ACCOUNT}:knowledge-base/KB123"]
         assert _as_list(runtime_statements["InvokeOscarToolLambdas"]["Resource"]) == LAMBDAS
+        assert _as_list(runtime_statements["PullOscarImage"]["Resource"]) == [IMAGE_REPO]
 
     def test_no_wildcard_access_to_models_kb_lambdas_or_agents(self, runtime_statements):
         for sid in ("InvokeOscarModels", "ApplyOscarGuardrail", "RetrieveFromOscarKnowledgeBase",
-                    "InvokeOscarToolLambdas"):
+                    "InvokeOscarToolLambdas", "PullOscarImage"):
             assert "*" not in _as_list(runtime_statements[sid]["Resource"])
         actions = [a for s in runtime_statements.values() for a in _as_list(s["Action"])]
         assert not any(a.startswith(("bedrock:InvokeAgent", "bedrock-agentcore:GetWorkloadAccessToken"))

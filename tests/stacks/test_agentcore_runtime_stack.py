@@ -112,8 +112,9 @@ def test_guardrail_is_shared_not_duplicated(template):
     template.resource_count_is("AWS::Bedrock::Guardrail", 1)
 
 
-def test_role_is_assumable_only_by_agentcore_in_this_account(template):
-    template.has_resource_properties("AWS::IAM::Role", {
+def test_role_is_assumable_only_by_agentcore_in_this_account(templates):
+    _, permissions = templates
+    permissions.has_resource_properties("AWS::IAM::Role", {
         "AssumeRolePolicyDocument": {"Statement": [Match.object_like({
             "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
             "Condition": Match.object_like({"StringEquals": {"aws:SourceAccount": "123456789012"}}),

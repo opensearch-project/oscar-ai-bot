@@ -79,25 +79,20 @@ class OscarAgentsStack(Stack):
             self.lambda_stack.get_communication_handler_lambda_function_name(self.env_name)
         ].function_arn
 
-        role = iam.Role(
-            self, "OscarAgentCoreRuntimeRole",
-            assumed_by=iam.ServicePrincipal(
-                "bedrock-agentcore.amazonaws.com",
-                conditions={
-                    "StringEquals": {"aws:SourceAccount": self.account},
-                    "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{self.region}:{self.account}:*"},
-                },
+        role = self.permissions_stack.agentcore_runtime_role
+        # A policy in this stack, attached to the role from the permissions stack: the statements
+        # name resources created here and in the Lambda stack, which deploy after the role.
+        policy = iam.Policy(
+            self, "OscarAgentCoreRuntimePolicy",
+            roles=[role],
+            statements=policy_definitions.get_agentcore_runtime_policies(
+                model_ids=sorted({agent.get_foundation_model() for agent in agents} | {SUPERVISOR_MODEL}),
+                guardrail_arn=self.guardrail.attr_guardrail_arn,
+                knowledge_base_id=self.knowledge_base_id,
+                lambda_arns=list(lambda_arns.values()),
+                image_repository_arn=image.repository.repository_arn,
             ),
-            description=f"Execution role for the OSCAR AgentCore runtime ({self.env_name})",
         )
-        for statement in policy_definitions.get_agentcore_runtime_policies(
-            model_ids=sorted({agent.get_foundation_model() for agent in agents} | {SUPERVISOR_MODEL}),
-            guardrail_arn=self.guardrail.attr_guardrail_arn,
-            knowledge_base_id=self.knowledge_base_id,
-            lambda_arns=list(lambda_arns.values()),
-        ):
-            role.add_to_policy(statement)
-        image.repository.grant_pull(role)
 
         runtime = agentcore.CfnRuntime(
             self, "OscarAgentCoreRuntime",
@@ -128,7 +123,7 @@ class OscarAgentsStack(Stack):
         # after the runtime is created. CDK 2.235.0 has no fields for these yet.
         runtime.add_property_override("PlatformVersion", "V2")
         runtime.add_property_override("CpuConfigurations", [{"Architecture": "X86_64"}])
-        runtime.node.add_dependency(role)  # permissions must exist before the runtime starts
+        runtime.node.add_dependency(policy)  # permissions must exist before the runtime starts
 
         agentcore.CfnRuntimeEndpoint(
             self, "OscarAgentCoreLiveEndpoint",
