@@ -42,7 +42,7 @@ logger.setLevel(logging.INFO)
 TIERS = ("privileged", "limited")
 DEFAULT_TIER = "limited"  # unknown or missing tier gets the least access
 MAX_CACHED_SESSIONS = 100
-DEFAULT_MAX_TOKENS = 8192  # room for the model's thinking plus the answer
+DEFAULT_MAX_TOKENS = 8192  # max length of one model reply; thinking is not enabled
 SPECIALIST_GUARDRAIL = {"github"}  # the only specialist that handles untrusted external content
 
 # Tool Lambdas run for up to 180 s. Wait longer than that, and never retry:
@@ -237,9 +237,10 @@ def runtime_from_env() -> OscarRuntime:
     def model_factory(model_id: str, with_guardrail: bool) -> Any:
         config: Dict[str, Any] = {"model_id": model_id, "max_tokens": max_tokens}
         if with_guardrail:
+            # Check only the latest user message and the reply, not earlier turns or tool results.
             # Don't rewrite history on a block; handle() drops the conversation instead.
             config.update(guardrail_id=guardrail_id, guardrail_version=guardrail_version,
-                          guardrail_redact_input=False)
+                          guardrail_latest_message=True, guardrail_redact_input=False)
         return BedrockModel(region_name=region, **config)
 
     def agent_factory(**kwargs: Any) -> Any:

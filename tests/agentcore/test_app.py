@@ -287,6 +287,8 @@ class TestRuntimeFromEnv:
         config = real._build_supervisor("limited").model.config
         assert (config["guardrail_id"], config["guardrail_version"]) == ("gr-123", "1")
         assert config["guardrail_redact_input"] is False
+        # Only the latest user message and the reply are checked, not earlier turns or tool results.
+        assert config["guardrail_latest_message"] is True
         jenkins = next(s for s in real.specialists if s["name"] == "jenkins")
         assert "guardrail_id" not in real._build_specialist(jenkins).model.config
 
