@@ -59,10 +59,9 @@ def test_no_bedrock_agents_are_created(template):
                 if "/bedrock/" in p["Properties"]["Name"]]
 
 
-def test_bedrock_agent_role_export_is_kept_for_one_release(templates):
-    """Previously deployed Bedrock agents import this export until the agents stack updates."""
-    exports = [o["Export"]["Name"] for o in templates[1].to_json().get("Outputs", {}).values() if "Export" in o]
-    assert any("BedrockAgentExecutionRole" in name for name in exports)
+def test_no_bedrock_agent_role_is_created(templates):
+    for t in templates:
+        assert "bedrock.amazonaws.com" not in str(t.find_resources("AWS::IAM::Role"))
 
 
 def _only(template, resource_type):

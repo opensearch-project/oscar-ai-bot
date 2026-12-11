@@ -32,7 +32,7 @@ class QueryProcessor:
         Initialize the query processor.
 
         Args:
-            bedrock_agent: The Bedrock agent core instance
+            bedrock_agent: Client that invokes the AgentCore runtime
             error_handler: The error handler instance
         """
         self.bedrock_agent = bedrock_agent

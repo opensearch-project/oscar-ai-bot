@@ -4,11 +4,11 @@ This guide walks through adding a new specialist agent to OSCAR. Before starting
 
 ## What is an Agent?
 
-An agent is a self-contained module that adds a new Bedrock collaborator agent to OSCAR. When registered, it automatically gets:
+An agent is a self-contained module that adds a new specialist to OSCAR. When registered, it automatically gets:
 - An IAM Lambda execution role
 - A Lambda function
-- A Bedrock agent with action groups
-- Wiring into the privileged and/or limited supervisor agents
+- A specialist in the AgentCore runtime, with the tools defined in `tool_specs.py`
+- Wiring into the privileged and/or limited supervisor
 
 ## Prerequisites
 
@@ -26,7 +26,7 @@ agents/
     ├── __init__.py
     ├── agent.py
     ├── iam_policies.py
-    ├── action_groups.py
+    ├── tool_specs.py
     ├── instructions.py
     └── lambda/
         ├── lambda_function.py
@@ -35,7 +35,7 @@ agents/
 
 ## Step 2: Implement the Lambda Handler
 
-Create `agents/new-agent/lambda/lambda_function.py` — the runtime code invoked by Bedrock:
+Create `agents/new-agent/lambda/lambda_function.py` — the code the AgentCore runtime invokes when the model calls one of your tools:
 
 ```python
 import json
@@ -93,44 +93,35 @@ def get_policies(account_id: str, region: str, env: str) -> List[iam.PolicyState
     ]
 ```
 
-## Step 4: Define Action Groups
+## Step 4: Define Tools
 
-Create `agents/new-agent/action_groups.py` — this defines what functions the Bedrock agent can call:
+Create `agents/new-agent/tool_specs.py` — plain data that defines the functions the model can call:
 
 ```python
-from typing import List
-from aws_cdk import aws_bedrock as bedrock
+from typing import Any, Dict, List
 
+ACTION_GROUP_NAME = "newAgentActionGroup"  # sent to your Lambda as event["actionGroup"]; keep it stable
+ACTION_GROUP_DESCRIPTION = "Description of what this group of tools does"
 
-def get_action_groups(lambda_arn: str) -> List[bedrock.CfnAgent.AgentActionGroupProperty]:
-    return [
-        bedrock.CfnAgent.AgentActionGroupProperty(
-            action_group_name="newAgentActionGroup",
-            description="Description of what this action group does",
-            action_group_state="ENABLED",
-            action_group_executor=bedrock.CfnAgent.ActionGroupExecutorProperty(lambda_=lambda_arn),
-            function_schema=bedrock.CfnAgent.FunctionSchemaProperty(
-                functions=[
-                    bedrock.CfnAgent.FunctionProperty(
-                        name="my_function",
-                        description="Description of what this function does",
-                        parameters={
-                            "version": bedrock.CfnAgent.ParameterDetailProperty(
-                                type="string",
-                                description="OpenSearch version (e.g., '3.2.0')",
-                                required=True,
-                            )
-                        },
-                    )
-                ]
-            ),
-        )
-    ]
+FUNCTIONS: List[Dict[str, Any]] = [
+    {
+        "name": "my_function",
+        "description": "Description of what this function does",
+        "parameters": {
+            "version": {
+                "type": "string",
+                "description": "OpenSearch version (e.g., '3.2.0')",
+                "required": True,
+            },
+        },
+    },
+]
 ```
+`OscarAgent.get_tool_groups()` reads this file automatically, so you don't need to override anything. To define more than one group, set `ACTION_GROUPS = [{"name": ..., "description": ..., "functions": [...]}, ...]` instead.
 
 ## Step 5: Write Agent Instructions
 
-Create `agents/new-agent/instructions.py` — the system prompt for the Bedrock agent and the routing instruction for the supervisor:
+Create `agents/new-agent/instructions.py` — the system prompt for your specialist and the routing instruction for the supervisor:
 
 ```python
 AGENT_INSTRUCTION = """You are a NewAgent Specialist for the OpenSearch project.
@@ -149,7 +140,6 @@ Create `agents/new-agent/agent.py`:
 
 ```python
 from agents.base_agent import OscarAgent, LambdaConfig
-from agents.new_agent.action_groups import get_action_groups
 from agents.new_agent.iam_policies import get_policies
 from agents.new_agent.instructions import AGENT_INSTRUCTION, COLLABORATOR_INSTRUCTION
 
@@ -170,9 +160,6 @@ class NewAgent(OscarAgent):
 
     def get_iam_policies(self, account_id, region, env):
         return get_policies(account_id, region, env)
-
-    def get_action_groups(self, lambda_arn):
-        return get_action_groups(lambda_arn)
 
     def get_agent_instruction(self):
         return AGENT_INSTRUCTION
@@ -225,7 +212,7 @@ pipenv run flake8 agents/new-agent/
 # Type check
 pipenv run mypy agents/new-agent/
 
-# Synthesize CDK (verify the new agent, Lambda, and IAM role appear)
+# Synthesize CDK (verify the Lambda and IAM role appear, and agentcore/specs/new-agent.json is written)
 pipenv run cdk synth
 ```
 

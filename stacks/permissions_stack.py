@@ -9,7 +9,7 @@
 Permissions stack for OSCAR CDK automation.
 
 This module defines IAM roles and policies for all OSCAR components including
-Bedrock agents, Lambda functions, API Gateway, and cross-account access.
+the AgentCore runtime, Lambda functions, API Gateway, and cross-account access.
 """
 
 from typing import Dict, List, Optional
@@ -39,7 +39,6 @@ class OscarPermissionsStack(Stack):
         self.policy_definitions = OscarPolicyDefinitions(self.account_id, self.aws_region, self.env_name)
 
         # Create core IAM roles
-        self.bedrock_agent_role = self._create_bedrock_agent_role()
         self.lambda_execution_roles = self._create_core_lambda_roles()
         self.api_gateway_role = self._create_api_gateway_role()
         self.alarm_notification_role = self._create_alarm_notification_role()
@@ -57,20 +56,6 @@ class OscarPermissionsStack(Stack):
         self.agent_roles: Dict[str, iam.Role] = {}
         if agents:
             self.agent_roles = self._create_agent_roles(agents)
-
-    def _create_bedrock_agent_role(self) -> iam.Role:
-        role = iam.Role(
-            self, "BedrockAgentExecutionRole",
-            assumed_by=iam.ServicePrincipal("bedrock.amazonaws.com"),
-            description="Execution role for OSCAR Bedrock agents"
-        )
-        for policy_statement in self.policy_definitions.get_bedrock_agent_policies():
-            # Unused by AgentCore, but previously deployed Bedrock agents still import this
-            # export until the agents stack updates. Keep it for one release; remove the role and
-            # this export in the follow-up cleanup release.
-            self.export_value(role.role_arn)
-            role.add_to_policy(policy_statement)
-        return role
 
     def _create_agentcore_runtime_role(self) -> iam.Role:
         """Role the OSCAR AgentCore runtime runs as.

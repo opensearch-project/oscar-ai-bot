@@ -39,92 +39,6 @@ class OscarPolicyDefinitions:
         self.region = region
         self.env_name = env_name
 
-    def get_bedrock_agent_policies(self) -> List[iam.PolicyStatement]:
-        """
-        Get least-privilege policies for Bedrock agents.
-        Returns:
-            List of IAM policy statements for Bedrock agents
-        """
-        return [
-            # Lambda invocation for action groups
-            iam.PolicyStatement(
-                sid="InvokeActionGroupLambdas",
-                effect=iam.Effect.ALLOW,
-                actions=["lambda:InvokeFunction"],
-                resources=[
-                    f"arn:aws:lambda:{self.region}:{self.account_id}:function:*oscar*{self.env_name}"
-                ]
-            ),
-
-            # Knowledge Base retrieval
-            iam.PolicyStatement(
-                sid="KnowledgeBaseRetrieval",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:Retrieve",
-                    "bedrock:RetrieveAndGenerate"
-                ],
-                resources=["*"]
-            ),
-
-            # Guardrail invocation
-            iam.PolicyStatement(
-                sid="GuardrailAccess",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:ApplyGuardrail",
-                    "bedrock:GetGuardrail",
-                ],
-                resources=[
-                    f"arn:aws:bedrock:{self.region}:{self.account_id}:guardrail/*"
-                ]
-            ),
-
-            # Foundation model access
-            iam.PolicyStatement(
-                sid="FoundationModelAccess",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:InvokeModel",
-                    "bedrock:InvokeModelWithResponseStream",
-                    "bedrock:CreateInferenceProfile",
-                    "bedrock:GetInferenceProfile",
-                    "bedrock:GetFoundationModel"
-                ],
-                resources=["*"]
-            ),
-
-            iam.PolicyStatement(
-                sid="AmazonBedrockAgentInferencProfilePolicy2",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:GetInferenceProfile",
-                    "bedrock:ListInferenceProfiles",
-                    "bedrock:DeleteInferenceProfile",
-                    "bedrock:TagResource",
-                    "bedrock:UntagResource",
-                    "bedrock:ListTagsForResource"
-                ],
-                resources=[
-                    "arn:aws:bedrock:*:*:inference-profile/*",
-                    "arn:aws:bedrock:*:*:application-inference-profile/*"
-                ]
-            ),
-
-            iam.PolicyStatement(
-                sid="AmazonBedrockAgentsMultiAgentsPoliciesProd",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:GetAgentAlias",
-                    "bedrock:InvokeAgent"
-                ],
-                resources=[
-                    "arn:aws:bedrock:*:*:agent/*",
-                    "arn:aws:bedrock:*:*:agent-alias/*"
-                ]
-            )
-        ]
-
     def get_lambda_base_policies(self) -> List[iam.PolicyStatement]:
         """
         Get base policies for Lambda functions.
@@ -165,19 +79,6 @@ class OscarPolicyDefinitions:
                 actions=["secretsmanager:GetSecretValue"],
                 resources=[
                     f"arn:aws:secretsmanager:{self.region}:{self.account_id}:secret:{OscarSecretsStack.get_central_env_secret_name(self.env_name)}"
-                ]
-            ),
-
-            # Bedrock model access for direct invocation
-            iam.PolicyStatement(
-                sid="BedrockModelInvocation",
-                effect=iam.Effect.ALLOW,
-                actions=[
-                    "bedrock:InvokeModel"
-                ],
-                resources=[
-                    f"arn:aws:bedrock:{self.region}::foundation-model/*",
-                    f"arn:aws:bedrock:{self.region}:{self.account_id}:inference-profile/*"
                 ]
             ),
 

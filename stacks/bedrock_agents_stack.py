@@ -6,7 +6,7 @@
 # this file be licensed under the Apache-2.0 license or a
 # compatible open source license.
 """
-Bedrock agents stack for OSCAR CDK automation.
+AgentCore runtime stack for OSCAR CDK automation.
 
 OSCAR runs on Amazon Bedrock AgentCore Runtime. This stack defines:
 - The guardrail shared by the supervisors and the GitHub specialist
@@ -38,7 +38,7 @@ AGENTCORE_ENDPOINT_NAME = "LIVE"  # the Slack bot invokes this endpoint (qualifi
 
 
 class OscarAgentsStack(Stack):
-    """Bedrock agents infrastructure for OSCAR."""
+    """AgentCore runtime infrastructure for OSCAR."""
 
     def __init__(
         self,

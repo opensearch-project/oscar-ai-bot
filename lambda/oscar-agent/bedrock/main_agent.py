@@ -51,15 +51,11 @@ class OSCARAgentInterface(ABC):
 
 
 class EnhancedBedrockOSCARAgent(OSCARAgentInterface):
-    """Enhanced Bedrock agent implementation for OSCAR with comprehensive capabilities.
+    """OSCAR's interface to the AgentCore runtime.
 
-    This class provides a robust interface to Amazon Bedrock agents with features:
-    - Knowledge base integration for documentation queries
-    - Metrics coordination through specialized Lambda functions
-    - Automatic retry logic with exponential backoff
-    - Session management and context preservation
-    - Comprehensive error handling and user-friendly messages
-    - Streaming response processing
+    - Sends each query, with the thread's context, to the runtime (one attempt, no retries)
+    - Keeps one runtime session per Slack thread
+    - Turns runtime errors into user-friendly messages
     """
 
     def __init__(self, region: Optional[str] = None) -> None:

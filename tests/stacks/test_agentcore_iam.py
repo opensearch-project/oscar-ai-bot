@@ -80,6 +80,7 @@ class TestSlackBotAccess:
         actions = [a for s in bot_statements.values() for a in _as_list(s["Action"])]
         assert not any("InvokeAgent" == a.split(":")[1] for a in actions)
         assert "BedrockAgentInvocation" not in bot_statements
+        assert "BedrockModelInvocation" not in bot_statements
 
     def test_bot_reads_only_the_agentcore_ssm_path(self, bot_statements):
         assert _as_list(bot_statements["SSMParameterAccess"]["Resource"]) == [

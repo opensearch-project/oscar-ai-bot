@@ -16,7 +16,7 @@ The CDK deploys:
 
 | Stack | Purpose | Resources |
 |-------|---------|-----------|
-| `OscarPermissionsStack` | IAM roles and policies | Lambda execution roles (base, Jenkins, metrics), API Gateway role. The legacy Bedrock agent role is kept only until the post-migration cleanup release. |
+| `OscarPermissionsStack` | IAM roles and policies | AgentCore runtime role, Lambda execution roles (base, Jenkins, metrics), API Gateway role. |
 | `OscarSecretsStack` | Configuration management | Central secret (`oscar-central-env-{env}`) with all environment variables |
 | `OscarStorageStack` | Data persistence | DynamoDB tables for session/context/deduplication (with TTL and monitoring) and release-notifier state |
 | `OscarVpcStack` | Networking | VPC, security groups, VPC endpoints (S3, DynamoDB, Secrets Manager) |

@@ -626,7 +626,7 @@ class OscarLambdaStack(Stack):
 
     _COMM_HANDLER_ENV_KEYS = [
         "ENABLE_2PR", "CONTEXT_TTL", "BEDROCK_RESPONSE_MESSAGE_VERSION", "CHANNEL_MAPPINGS",
-        "CHANNEL_ID_PATTERN", "CHANNEL_REF_PATTERN", "MESSAGE_TIMEOUT", "LOG_LEVEL",
+        "CHANNEL_ID_PATTERN", "CHANNEL_REF_PATTERN",
     ]
 
     @staticmethod
@@ -640,7 +640,6 @@ class OscarLambdaStack(Stack):
             "CENTRAL_SECRET_NAME": self.secrets_stack.central_env_secret.secret_name,
             "CONTEXT_TABLE_NAME": self.storage_stack.context_table_name,
             "OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH": self.get_agentcore_runtime_arn_param_path(self.env_name),
-            "AWS_ACCOUNT_ID": os.environ.get("AWS_ACCOUNT_ID") or os.environ.get("CDK_DEFAULT_ACCOUNT", ""),
         })
         if self.storage_stack.identity_table:
             env["ENVIRONMENT"] = self.env_name
