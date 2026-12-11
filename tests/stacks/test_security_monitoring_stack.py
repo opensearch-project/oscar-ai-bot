@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for OSCAR Security Monitoring stack."""
 
-import json
 import os
 
 import pytest
@@ -14,7 +13,6 @@ from agents.metrics import MetricsAgent
 from stacks.permissions_stack import OscarPermissionsStack
 from stacks.secrets_stack import OscarSecretsStack
 from stacks.security_monitoring_stack import (CORE_MONITORING,
-                                              RUNTIME_LOG_RETENTION_DAYS,
                                               RUNTIME_MONITORING,
                                               WEBHOOK_MONITORING,
                                               OscarSecurityMonitoringStack)
@@ -94,18 +92,10 @@ class TestSecurityMonitoringStack:
             "AlarmName": "oscar-runtime-guardrail_intervened-dev",
         })
 
-    def test_runtime_logs_have_retention(self, template):
-        resources = template.find_resources("Custom::AWS")
-        calls = " ".join(json.dumps(r["Properties"]) for r in resources.values())
-        assert "putRetentionPolicy" in calls
-        assert f'\\"retentionInDays\\":{RUNTIME_LOG_RETENTION_DAYS}' in calls.replace(" ", "")
-
-    def test_every_monitored_log_group_is_created_if_missing(self, template):
-        """On a new account, Lambda/AgentCore log groups don't exist until first use."""
-        creates = [r for r in template.find_resources("Custom::AWS").values()
-                   if "createLogGroup" in json.dumps(r["Properties"])]
-        assert len(creates) == 1 + 1 + 1 + sum(1 for a in ALL_AGENTS if a.get_monitoring_config())
-        assert all("ResourceAlreadyExistsException" in json.dumps(r["Properties"]) for r in creates)
+    def test_monitored_log_groups_are_only_looked_up(self, template):
+        """Lambda and AgentCore create their own log groups; this stack never creates them."""
+        template.resource_count_is("Custom::AWS", 0)
+        template.resource_count_is("AWS::Logs::LogGroup", 0)
 
     def test_prompt_injection_filter(self, template):
         template.has_resource_properties("AWS::Logs::MetricFilter", {
