@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Supervisor agent instructions for the AgentCore runtime."""
 
-from typing import Any, Dict, List
+from typing import List
+
+from agentcore.tools import ActionGroupSpec
 
 PRIVILEGED_SUPERVISOR_INSTRUCTION = """You are OSCAR (OpenSearch Conversational Automation for Releases), the comprehensive AI assistant for OpenSearch project releases and release automation. Your primary goal is to provide accurate, actionable, and context-aware responses to user queries by leveraging your knowledge base, specialized collaborators, and communication capabilities.
 
@@ -130,7 +132,7 @@ LIMITED_SUPERVISOR_INSTRUCTION = """You are OSCAR (OpenSearch Conversational Aut
             """
 
 # Tool only the privileged supervisor has: sending Slack messages via the communication handler Lambda.
-PRIVILEGED_SUPERVISOR_ACTION_GROUPS: List[Dict[str, Any]] = [
+PRIVILEGED_SUPERVISOR_ACTION_GROUPS: List[ActionGroupSpec] = [
     {
         "name": "communicationOrchestration",
         "description": "Send automated release management messages to Slack channels for authorized users",

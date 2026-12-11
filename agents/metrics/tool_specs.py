@@ -3,12 +3,14 @@
 
 """Metrics tool definitions as plain data for the AgentCore runtime."""
 
-from typing import Any, Dict, List
+from typing import List
+
+from agentcore.tools import FunctionSpec
 
 ACTION_GROUP_NAME = "metricsActionGroup"
 ACTION_GROUP_DESCRIPTION = "Unified metrics analysis for builds, tests, and release readiness"
 
-FUNCTIONS: List[Dict[str, Any]] = [
+FUNCTIONS: List[FunctionSpec] = [
     {
         "name": "query_metrics",
         "description": "Query metrics data using natural language. Automatically routes to the appropriate data source (build results, test results, or release metrics) based on query content.",

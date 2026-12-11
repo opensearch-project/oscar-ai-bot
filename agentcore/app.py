@@ -32,8 +32,8 @@ from strands.models.bedrock import BedrockModel
 from strands.tools.tools import PythonAgentTool
 from strands.types.tools import ToolFunc, ToolSpec
 
-from agentcore.tools import (ToolFunction, load_specs, make_action_tool,
-                             make_kb_tool)
+from agentcore.tools import (ActionGroupSpec, ToolFunction, load_specs,
+                             make_action_tool, make_kb_tool)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -91,7 +91,7 @@ class OscarRuntime:
         self._sessions_lock = threading.Lock()
 
     # ------------------------------------------------------------------ tools
-    def _action_tools(self, action_groups: List[Dict[str, Any]], function_arn: str) -> List[Any]:
+    def _action_tools(self, action_groups: List[ActionGroupSpec], function_arn: str) -> List[Any]:
         return [
             self.tool_factory(*make_action_tool(self.lambda_client, function_arn, group["name"], fn))
             for group in action_groups

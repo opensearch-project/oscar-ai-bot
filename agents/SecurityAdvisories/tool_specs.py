@@ -3,12 +3,14 @@
 
 """Security advisories tool definitions as plain data, for AgentCore runtime."""
 
-from typing import Any, Dict, List
+from typing import List
+
+from agentcore.tools import FunctionSpec
 
 ACTION_GROUP_NAME = "securityAdvisoriesActions"
 ACTION_GROUP_DESCRIPTION = "Query CVEs and security vulnerabilities for OpenSearch project components, and remediate a CVE by opening a fix pull request"
 
-FUNCTIONS: List[Dict[str, Any]] = [
+FUNCTIONS: List[FunctionSpec] = [
     {
         "name": "query_vulnerabilities",
         "description": "Query CVEs and vulnerabilities for OpenSearch project components. Scope by version or project name. Call list_projects() first to resolve the exact canonical project name.",

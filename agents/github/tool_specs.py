@@ -7,9 +7,11 @@ Three tier-tagged groups: contributor (read-only), maintainer (create_tag, creat
 admin (all writes). The Lambda enforces authorization at runtime via group gate + function gate.
 """
 
-from typing import Any, Dict, List
+from typing import List
 
-ACTION_GROUPS: List[Dict[str, Any]] = [
+from agentcore.tools import ActionGroupSpec
+
+ACTION_GROUPS: List[ActionGroupSpec] = [
     {
         "name": "githubContributorOps",
         "description": "Read-only GitHub operations: PRs, issues, search, and maintainer lookup",

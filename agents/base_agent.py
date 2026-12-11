@@ -7,10 +7,11 @@ import importlib
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Dict, List
 
 from aws_cdk import aws_iam as iam
 
+from agentcore.tools import ActionGroupSpec
 from utils.foundation_models import FoundationModels
 
 
@@ -83,7 +84,7 @@ class OscarAgent(ABC):
         """IAM policy statements for this module's Lambda role."""
         ...
 
-    def get_tool_groups(self) -> List[Dict[str, Any]]:
+    def get_tool_groups(self) -> List[ActionGroupSpec]:
         """This agent's tools from agents/<name>/tool_specs.py, as [{name, description, functions}].
 
         The group name is sent to the Lambda as the event's actionGroup, so keep it stable.

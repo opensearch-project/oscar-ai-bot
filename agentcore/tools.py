@@ -19,9 +19,29 @@ never from the model, because the Lambdas authorize on them.
 
 import json
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Literal, Tuple, TypedDict
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+
+class ParameterSpec(TypedDict):
+    type: Literal["string", "integer", "number", "boolean"]
+    description: str
+    required: bool
+
+
+class FunctionSpec(TypedDict):
+    """One tool, as defined in agents/<name>/tool_specs.py."""
+    name: str
+    description: str
+    parameters: Dict[str, ParameterSpec]
+
+
+class ActionGroupSpec(TypedDict):
+    name: str
+    description: str
+    functions: List[FunctionSpec]
+
 
 # Must match lambda/shared-layer/python/oscar_shared/approval_guard.py.
 CONFIRMATION_MARKER = "[CONFIRMATION_REQUIRED]"
@@ -106,7 +126,7 @@ def load_specs(specs_dir: Path) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     return specialists, supervisors
 
 
-def input_schema(function_spec: Dict[str, Any]) -> Dict[str, Any]:
+def input_schema(function_spec: FunctionSpec) -> Dict[str, Any]:
     """JSON Schema for one function, built from its parameter definitions."""
     params = function_spec["parameters"]
     return {
@@ -130,7 +150,7 @@ def make_action_tool(
     lambda_client: Any,
     function_arn: str,
     action_group: str,
-    function_spec: Dict[str, Any],
+    function_spec: FunctionSpec,
 ) -> Tuple[Dict[str, Any], ToolFunction]:
     """Return (tool_spec, tool_function) for one action-group function.
 
@@ -140,7 +160,7 @@ def make_action_tool(
     on every call, so it always comes from the current request, never the model.
     """
     name = function_spec["name"]
-    param_types = {p: d["type"] for p, d in function_spec["parameters"].items()}
+    param_types: Dict[str, str] = {p: d["type"] for p, d in function_spec["parameters"].items()}
     tool_spec = {
         "name": name,
         "description": function_spec["description"],
