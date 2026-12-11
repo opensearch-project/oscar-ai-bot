@@ -11,7 +11,6 @@ instruction text that decides which function is authoritative for what.
 from agents.metrics import MetricsAgent
 from agents.metrics.iam_policies import get_policies
 
-LAMBDA_ARN = 'arn:aws:lambda:us-east-1:123456789012:function:oscar-metrics-dev'
 RELEASE_ENV_KEYS = (
     'RELEASE_AGENTIC_PIPELINE',
     'RELEASE_STATE_INDEX',
@@ -20,9 +19,9 @@ RELEASE_ENV_KEYS = (
 
 
 def _functions():
-    groups = MetricsAgent().get_action_groups(LAMBDA_ARN)
+    groups = MetricsAgent().get_tool_groups()
     assert len(groups) == 1
-    return {f.name: f for f in groups[0].function_schema.functions}
+    return {f["name"]: f for f in groups[0]["functions"]}
 
 
 class TestAgentIdentity:
@@ -46,11 +45,9 @@ class TestAgentIdentity:
 
 class TestActionGroup:
 
-    def test_action_group_is_wired_to_the_lambda(self):
-        group = MetricsAgent().get_action_groups(LAMBDA_ARN)[0]
-        assert group.action_group_name == 'metricsActionGroup'
-        assert group.action_group_state == 'ENABLED'
-        assert group.action_group_executor.lambda_ == LAMBDA_ARN
+    def test_tool_group_name_is_what_the_lambda_expects(self):
+        group = MetricsAgent().get_tool_groups()[0]
+        assert group['name'] == 'metricsActionGroup'
 
     def test_all_functions_present(self):
         assert set(_functions()) == {
@@ -62,31 +59,31 @@ class TestActionGroup:
         }
 
     def test_query_metrics_parameters(self):
-        params = _functions()['query_metrics'].parameters
-        assert params['query'].required is True
-        assert params['version'].required is True
-        assert params['memory_id'].required is False
+        params = _functions()['query_metrics']["parameters"]
+        assert params['query']["required"] is True
+        assert params['version']["required"] is True
+        assert params['memory_id']["required"] is False
 
     def test_status_and_window_take_only_a_required_version(self):
         functions = _functions()
         for name in ('get_release_status', 'get_release_window'):
-            params = functions[name].parameters
+            params = functions[name]["parameters"]
             assert set(params) == {'version'}
-            assert params['version'].required is True
+            assert params['version']["required"] is True
 
     def test_query_release_state_parameters(self):
-        params = _functions()['query_release_state'].parameters
-        assert params['query'].required is True
-        assert params['version'].required is False
-        assert params['scope'].required is False
-        assert 'schedule' in params['scope'].description
+        params = _functions()['query_release_state']["parameters"]
+        assert params['query']["required"] is True
+        assert params['version']["required"] is False
+        assert params['scope']["required"] is False
+        assert 'schedule' in params['scope']["description"]
 
     def test_list_active_releases_takes_no_parameters(self):
-        assert _functions()['list_active_releases'].parameters == {}
+        assert _functions()['list_active_releases']["parameters"] == {}
 
     def test_query_release_state_defers_verdict_and_dates(self):
         # The free-form action must not be used to derive a verdict or a date.
-        description = _functions()['query_release_state'].description
+        description = _functions()['query_release_state']["description"]
         assert 'get_release_status' in description
         assert 'get_release_window' in description
 

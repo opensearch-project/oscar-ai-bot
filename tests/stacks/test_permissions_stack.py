@@ -34,18 +34,6 @@ def template():
 class TestOscarPermissionsStack:
     """Test cases for OscarPermissionsStack."""
 
-    def test_bedrock_agent_role_creation(self, template):
-        """Test that Bedrock agent execution role is created."""
-        template.has_resource_properties("AWS::IAM::Role", {
-            "AssumeRolePolicyDocument": {
-                "Statement": [{
-                    "Effect": "Allow",
-                    "Principal": {"Service": "bedrock.amazonaws.com"},
-                    "Action": "sts:AssumeRole",
-                }],
-            },
-        })
-
     def test_core_lambda_roles_creation(self, template):
         """Test that core Lambda execution roles are created."""
         # Base Lambda role (oscar-agent)

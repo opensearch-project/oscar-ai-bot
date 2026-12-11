@@ -97,14 +97,3 @@ def create_guardrail(scope: Construct, environment: str) -> tuple:
     version.add_dependency(guardrail)
 
     return guardrail, version
-
-
-def get_guardrail_configuration(
-    guardrail: bedrock.CfnGuardrail,
-    version: bedrock.CfnGuardrailVersion,
-) -> bedrock.CfnAgent.GuardrailConfigurationProperty:
-    """Get the guardrail configuration property to attach to a CfnAgent."""
-    return bedrock.CfnAgent.GuardrailConfigurationProperty(
-        guardrail_identifier=guardrail.attr_guardrail_id,
-        guardrail_version=version.attr_version,
-    )

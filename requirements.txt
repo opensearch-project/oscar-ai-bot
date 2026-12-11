@@ -7,8 +7,8 @@ aws-cdk-aws-lambda-python-alpha==2.235.0a0
 constructs>=10.0.0
 
 # AWS SDK with explicit version control to prevent vulnerable urllib3
-boto3==1.39.13
-botocore<1.40.0,>=1.39.13
+boto3 = "==1.44.11"
+botocore = "==1.44.11"
 
 # Security fixes - explicitly pin secure urllib3 version
 # Addresses CVE-2025-50181 and CVE-2025-50182 (urllib3 1.26.20 vulnerabilities)

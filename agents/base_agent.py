@@ -3,14 +3,15 @@
 
 """Base agent definition for OSCAR modules."""
 
+import importlib
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Dict, List
 
-from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_iam as iam
 
+from agentcore.tools import ActionGroupSpec
 from utils.foundation_models import FoundationModels
 
 
@@ -83,10 +84,19 @@ class OscarAgent(ABC):
         """IAM policy statements for this module's Lambda role."""
         ...
 
-    @abstractmethod
-    def get_action_groups(self, lambda_arn: str) -> List[bedrock.CfnAgent.AgentActionGroupProperty]:
-        """Bedrock action group definitions. Receives the Lambda ARN to wire up."""
-        ...
+    def get_tool_groups(self) -> List[ActionGroupSpec]:
+        """This agent's tools from agents/<name>/tool_specs.py, as [{name, description, functions}].
+
+        The group name is sent to the Lambda as the event's actionGroup, so keep it stable.
+        """
+        specs = importlib.import_module(f"agents.{self.name}.tool_specs")
+        if hasattr(specs, "ACTION_GROUPS"):
+            return specs.ACTION_GROUPS
+        return [{
+            "name": specs.ACTION_GROUP_NAME,
+            "description": specs.ACTION_GROUP_DESCRIPTION,
+            "functions": specs.FUNCTIONS,
+        }]
 
     @abstractmethod
     def get_agent_instruction(self) -> str:
@@ -124,7 +134,7 @@ class OscarAgent(ABC):
 
     def get_foundation_model(self) -> str:
         """Foundation model ID."""
-        return FoundationModels.CLAUDE_4_5_SONNET.value
+        return FoundationModels.CLAUDE_5_5_SONNET.value
 
     def get_monitoring_config(self) -> List['MonitoringConfig']:
         """Metric filters and alarms for this agent's Lambda log group.

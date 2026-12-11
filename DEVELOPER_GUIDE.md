@@ -10,20 +10,21 @@ The CDK deploys:
 - **IAM Roles & Policies**: Security and permissions
 - **API Gateway**: Slack integration endpoint
 - **Secrets Manager**: Centralized configuration
-- **Bedrock Agents**: Main as well as collaborator bedrock agents. 
+- **AgentCore Runtime**: OSCAR's supervisors and specialists, running as Strands agents in an x86_64 container on Amazon Bedrock AgentCore
 
 ## 📋 CDK Stacks
 
 | Stack | Purpose | Resources |
 |-------|---------|-----------|
-| `OscarPermissionsStack` | IAM roles and policies | Bedrock agent role, Lambda execution roles (base, Jenkins, metrics), API Gateway role |
+| `OscarPermissionsStack` | IAM roles and policies | AgentCore runtime role, Lambda execution roles (base, Jenkins, metrics), API Gateway role. |
 | `OscarSecretsStack` | Configuration management | Central secret (`oscar-central-env-{env}`) with all environment variables |
 | `OscarStorageStack` | Data persistence | DynamoDB tables for session/context/deduplication (with TTL and monitoring) and release-notifier state |
 | `OscarVpcStack` | Networking | VPC, security groups, VPC endpoints (S3, DynamoDB, Secrets Manager) |
 | `OscarKnowledgeBaseStack` | Bedrock Knowledge Base | S3 bucket, OpenSearch Serverless collection, document sync Lambda |
 | `OscarLambdaStack` | Compute functions | Supervisor agent, Jenkins agent, metrics agent (VPC-enabled), release notifier (scheduled), shared Lambda layer |
 | `OscarApiGatewayStack` | Slack integration | REST API (`POST /slack/events`) with Lambda proxy integration |
-| `OscarAgentsStack` | Bedrock Agents | Supervisor agents (privileged & limited), collaborator agents (Jenkins, Build, Test, Release) |
+| `OscarAgentsStack` | AgentCore runtime | Guardrail, AgentCore runtime + `LIVE` endpoint, its execution role and x86_64 image, SSM parameter with the runtime ARN |
+| `OscarSecurityMonitoringStack` | Alarms | Security alarms, guardrail / AgentCore error / latency alarms, Slack notifications |
 
 _Please note: Stacks have dependencies on each other and needs to be deployed in a specific order. Check app.py for more details_
 ## 🔨 Build Tools
@@ -140,7 +141,8 @@ See `.env.example` for the full list of configurable values with defaults.
 | `.env` | Non-sensitive config (loaded by CDK at deploy time)         |
 | `.env.example` | Reference for all configurable values                       |
 | `stacks/` | CDK stack definitions                                       |
-| `agents/` | Agents per functionality (one per collaborator agent)       |
+| `agents/` | Specialist agents (prompts, `tool_specs.py`, Lambdas)       |
+| `agentcore/` | AgentCore runtime container (supervisors, specialists as tools, Dockerfile) |
 | `lambda/` | Core Lambda source code (supervisor, communication handler) |
 | `lambda/shared-layer/` | Lambda layer with shared utilities (available to all Lambdas at runtime via `oscar_shared`) |
 
@@ -208,6 +210,49 @@ from typing import Any, Dict, List, Optional
 def my_function(agents: Optional[List] = None) -> Dict[str, Any]:
     ...
 ```
+
+## 🤖 AgentCore Runtime
+
+OSCAR's agents run on Amazon Bedrock AgentCore Runtime:
+
+- **Slack bot** (`lambda/oscar-agent`) calls `InvokeAgentRuntime` on the `LIVE` endpoint with the user's
+  query, access tier and identity. It reads the runtime ARN from SSM (`/oscar/<env>/agentcore/runtime-arn`)
+  and never retries a call, so an action can't run twice.
+- **Runtime** (`agentcore/app.py`) runs a supervisor per tier. Specialists (Jenkins, metrics, GitHub,
+  SecurityAdvisories) are tools the supervisor calls; their tools call the existing Lambdas with the same
+  event format the Lambdas always used (`agentcore/tools.py`).
+- **Prompts and tools** live in `agents/supervisor_prompts.py` and `agents/<name>/tool_specs.py`.
+  `cdk synth` exports them to `agentcore/specs/*.json` (git-ignored), which go into the image.
+
+**Requirements:** Docker must be running wherever you synth or deploy. The runtime image is `linux/amd64`;
+(AgentCore Runtime x86_64, platform version V2); on Apple silicon, Docker Desktop builds it with emulation.
+
+**Run the container locally** (no AWS calls at startup; port published on `127.0.0.1` only):
+
+```bash
+pipenv run cdk synth -c ENVIRONMENT=dev --quiet          # writes agentcore/specs/
+docker build --platform linux/amd64 -t oscar-agentcore:local agentcore/
+docker run --rm -d --name oscar-ac -p 127.0.0.1:8080:8080 \
+  -e AWS_REGION=us-east-1 -e GUARDRAIL_ID=dummy -e GUARDRAIL_VERSION=1 -e KNOWLEDGE_BASE_ID=dummy \
+  -e OSCAR_LAMBDA_ARNS='{"jenkins":"x","metrics":"x","github":"x","SecurityAdvisories":"x","communication":"x"}' \
+  oscar-agentcore:local
+curl -s http://127.0.0.1:8080/ping; docker stop oscar-ac
+```
+
+### Troubleshooting (runbook)
+
+| Where | What |
+|-------|------|
+| `/aws/lambda/oscar-supervisor-agent-<env>` | Slack bot logs: `AGENTCORE_INVOKE_FAILED`, `AGENTCORE_SLOW_RESPONSE`, `APPROVAL_TRACE` |
+| `/aws/bedrock-agentcore/runtimes/<runtime-id>-LIVE` | Runtime logs (90-day retention; may contain user prompts): `GUARDRAIL_INTERVENED`, `SPECIALIST_FAILED`, tracebacks |
+| `/aws/lambda/oscar-<agent>-<env>` | Tool Lambda logs: which function ran and with which parameters |
+
+| Symptom | Likely cause |
+|---------|--------------|
+| Users get "OSCAR is being upgraded" | The runtime ARN is missing from SSM or the runtime doesn't exist yet (expected for a few minutes during a cutover deploy) |
+| "Your query is taking longer than expected" | The answer exceeded `TIMEOUT_THRESHOLD_SECONDS`; check the runtime logs for a slow tool Lambda |
+| `AccessDeniedException` in the bot logs | The bot's role can only invoke `oscar_<env>-*` runtimes; check the runtime name and the SSM value |
+| Guardrail alarm fires | Search the runtime log group for `GUARDRAIL_INTERVENED` to see which agent blocked it |
 
 ## 🚀 Deployment
 

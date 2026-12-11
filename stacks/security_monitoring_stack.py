@@ -5,8 +5,9 @@
 Security monitoring stack for OSCAR.
 
 Creates CloudWatch metric filters and alarms from:
-1. Core supervisor monitoring (unauthorized access, guardrail, prompt injection)
-2. Agent-declared monitoring via get_monitoring_config()
+1. Core Slack bot monitoring (unauthorized access, prompt injection, identity spoofing)
+2. AgentCore runtime monitoring (guardrail interventions, logged by agentcore/app.py)
+3. Agent-declared monitoring via get_monitoring_config()
 """
 
 from typing import Any, List, Optional
@@ -30,11 +31,6 @@ CORE_MONITORING = [
         description="Multiple unauthorized DM attempts detected",
     ),
     MonitoringConfig(
-        pattern="GUARDRAIL_INTERVENED",
-        alarm_threshold=10,
-        description="High rate of guardrail interventions",
-    ),
-    MonitoringConfig(
         pattern="PROMPT_INJECTION_DETECTED",
         alarm_threshold=3,
         description="Prompt injection attempts detected",
@@ -43,6 +39,34 @@ CORE_MONITORING = [
         pattern="IDENTITY_SPOOFING_ATTEMPT",
         alarm_threshold=3,
         description="USER_ID marker injection attempts detected",
+    ),
+    # Logged by the Slack bot's AgentCore invoker (lambda/oscar-agent/bedrock/).
+    MonitoringConfig(
+        pattern="AGENTCORE_INVOKE_FAILED",
+        alarm_threshold=5,
+        period_minutes=15,
+        description="OSCAR answers are failing (AgentCore errors, throttling or timeouts)",
+    ),
+    MonitoringConfig(
+        pattern="AGENTCORE_SLOW_RESPONSE",
+        alarm_threshold=5,
+        period_minutes=15,
+        description="OSCAR answers are slow (over 60 seconds)",
+    ),
+]
+
+# Logged by the AgentCore container (agentcore/app.py).
+RUNTIME_MONITORING = [
+    MonitoringConfig(
+        pattern="GUARDRAIL_INTERVENED",
+        alarm_threshold=10,
+        description="High rate of guardrail interventions",
+    ),
+    MonitoringConfig(
+        pattern="SPECIALIST_FAILED",
+        alarm_threshold=5,
+        period_minutes=15,
+        description="OSCAR specialists are failing inside the AgentCore runtime",
     ),
 ]
 
@@ -67,6 +91,7 @@ class OscarSecurityMonitoringStack(Stack):
         secrets_stack: Any,
         storage_stack: Any = None,
         agents: Optional[List[Any]] = None,
+        runtime_log_group_name: Optional[str] = None,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -94,6 +119,14 @@ class OscarSecurityMonitoringStack(Stack):
         )
         for config in CORE_MONITORING:
             self._create_filter_and_alarm("core", supervisor_log_group, config)
+
+        # AgentCore runtime monitoring
+        if runtime_log_group_name:
+            runtime_log_group = logs.LogGroup.from_log_group_name(
+                self, "RuntimeLogs", runtime_log_group_name,
+            )
+            for config in RUNTIME_MONITORING:
+                self._create_filter_and_alarm("runtime", runtime_log_group, config)
 
         # Webhook handler monitoring
         webhook_log_group = logs.LogGroup.from_log_group_name(
@@ -160,8 +193,9 @@ class OscarSecurityMonitoringStack(Stack):
 
         # Core security metrics
         security_widgets = []
-        for config in CORE_MONITORING + WEBHOOK_MONITORING:
-            source = "webhook" if config in WEBHOOK_MONITORING else "core"
+        for config in CORE_MONITORING + RUNTIME_MONITORING + WEBHOOK_MONITORING:
+            source = ("webhook" if config in WEBHOOK_MONITORING
+                      else "runtime" if config in RUNTIME_MONITORING else "core")
             metric_name = f"{source}-{config.pattern.replace(' ', '-')}"
             security_widgets.append(cloudwatch.GraphWidget(
                 title=config.description or config.pattern,

@@ -19,7 +19,7 @@ Classes:
 import json
 import logging
 import os
-from typing import Dict
+from typing import Dict, Optional
 
 import boto3
 
@@ -62,17 +62,9 @@ class Config:
         # AWS region
         self.region = os.environ.get('AWS_REGION', 'us-east-1')
 
-        # Bedrock agent IDs from SSM
-        self._load_agent_config_from_ssm()
-
-        if validate_required and not self.oscar_privileged_bedrock_agent_id:
-            raise ValueError("OSCAR_PRIVILEGED_BEDROCK_AGENT_ID is required")
-        if validate_required and not self.oscar_privileged_bedrock_agent_alias_id:
-            raise ValueError("OSCAR_PRIVILEGED_BEDROCK_AGENT_ALIAS_ID is required")
-        if validate_required and not self.oscar_limited_bedrock_agent_id:
-            raise ValueError("OSCAR_LIMITED_BEDROCK_AGENT_ID is required")
-        if validate_required and not self.oscar_limited_bedrock_agent_alias_id:
-            raise ValueError("OSCAR_LIMITED_BEDROCK_AGENT_ALIAS_ID is required")
+        # AgentCore runtime ARN from SSM. It's missing while the runtime is still being
+        # created during a cutover deploy; the bot then replies "OSCAR is being upgraded".
+        self.oscar_agentcore_runtime_arn = self._load_runtime_arn_from_ssm()
 
         # Infrastructure (set by CDK)
         self.context_table_name = os.environ.get('CONTEXT_TABLE_NAME')
@@ -85,10 +77,6 @@ class Config:
         # Feature flags
         self.enable_dm = os.environ.get('ENABLE_DM', 'false').lower() == 'true'
         self.enable_2pr = os.environ.get('ENABLE_2PR', 'false').lower() == 'true'
-
-        # Agent timeout and retry settings
-        self.agent_timeout = int(os.environ.get('AGENT_TIMEOUT', 90))
-        self.agent_max_retries = int(os.environ.get('AGENT_MAX_RETRIES', 2))
 
         # Timeout thresholds
         self.hourglass_threshold = int(os.environ.get('HOURGLASS_THRESHOLD_SECONDS', 45))
@@ -166,42 +154,18 @@ class Config:
 
         return result
 
-    def _load_agent_config_from_ssm(self) -> None:
-        """Load Bedrock agent IDs and aliases from SSM Parameter Store."""
+    def _load_runtime_arn_from_ssm(self) -> Optional[str]:
+        """Load the AgentCore runtime ARN from SSM; None if it isn't available yet."""
+        param = os.environ.get('OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH')
+        if not param:
+            logger.error("OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH environment variable is not set")
+            return None
         try:
             ssm_client = boto3.client('ssm', region_name=self.region)
-
-            # Get parameter paths from environment
-            privileged_id_param = os.environ.get('OSCAR_PRIVILEGED_BEDROCK_AGENT_ID_PARAM_PATH')
-            privileged_alias_param = os.environ.get('OSCAR_PRIVILEGED_BEDROCK_AGENT_ALIAS_PARAM_PATH')
-            limited_id_param = os.environ.get('OSCAR_LIMITED_BEDROCK_AGENT_ID_PARAM_PATH')
-            limited_alias_param = os.environ.get('OSCAR_LIMITED_BEDROCK_AGENT_ALIAS_PARAM_PATH')
-
-            # Fetch from SSM
-            if privileged_id_param:
-                self.oscar_privileged_bedrock_agent_id = ssm_client.get_parameter(Name=privileged_id_param)['Parameter']['Value']
-            else:
-                self.oscar_privileged_bedrock_agent_id = None
-
-            if privileged_alias_param:
-                self.oscar_privileged_bedrock_agent_alias_id = ssm_client.get_parameter(Name=privileged_alias_param)['Parameter']['Value']
-            else:
-                self.oscar_privileged_bedrock_agent_alias_id = None
-
-            if limited_id_param:
-                self.oscar_limited_bedrock_agent_id = ssm_client.get_parameter(Name=limited_id_param)['Parameter']['Value']
-            else:
-                self.oscar_limited_bedrock_agent_id = None
-
-            if limited_alias_param:
-                self.oscar_limited_bedrock_agent_alias_id = ssm_client.get_parameter(Name=limited_alias_param)['Parameter']['Value']
-            else:
-                self.oscar_limited_bedrock_agent_alias_id = None
-
-            logger.info("Successfully loaded agent configuration from SSM Parameter Store")
-
+            return ssm_client.get_parameter(Name=param)['Parameter']['Value']
         except Exception as e:
-            logger.error(f"Error loading agent config from SSM: {e}")
+            logger.warning(f"AgentCore runtime ARN not available from SSM ({param}): {e}")
+            return None
 
 
 class _ConfigProxy:
