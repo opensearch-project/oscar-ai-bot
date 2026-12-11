@@ -53,6 +53,8 @@ def build_supervisor_specs() -> Dict[str, Any]:
 def write_specs(agents: List[Any], out_dir: Path) -> List[Path]:
     """Write one JSON file per specialist plus supervisors.json into out_dir."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    for stale in out_dir.glob("*.json"):
+        stale.unlink()
     written = []
     for agent in agents:
         path = out_dir / f"{agent.name}.json"

@@ -58,3 +58,12 @@ def test_write_specs_writes_one_file_per_agent_plus_supervisors(tmp_path):
     )
     jenkins = json.loads((tmp_path / "jenkins.json").read_text())
     assert jenkins == build_agent_spec(JenkinsAgent())
+
+
+def test_write_specs_removes_specs_of_removed_agents(tmp_path):
+    # A spec left over from a renamed or removed agent would become a ghost specialist.
+    (tmp_path / "old-agent.json").write_text("{}")
+    (tmp_path / "README.md").write_text("not a spec")
+    write_specs(ALL_AGENTS, tmp_path)
+    assert not (tmp_path / "old-agent.json").exists()
+    assert (tmp_path / "README.md").exists()  # only *.json files are removed
