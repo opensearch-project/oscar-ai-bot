@@ -16,6 +16,8 @@ from typing import Any, Dict, Optional
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
+CONFIRMATION_MARKER = '[CONFIRMATION_REQUIRED]'
+
 
 def validate_two_person_approval(
     session_attributes: Dict[str, Any],
@@ -51,7 +53,7 @@ def validate_two_person_approval(
                 'message': (
                     'SECURITY ERROR: The approval window has expired. '
                     'Please re-request the action to get a new confirmation prompt. '
-                    '[2PR_PENDING]'
+                    f'{CONFIRMATION_MARKER}'
                 ),
             }
         return {
@@ -59,7 +61,7 @@ def validate_two_person_approval(
             'message': (
                 'SECURITY ERROR: Two-person approval requires both a requester and a distinct '
                 'approver. A second authorized user must confirm this action in the thread. '
-                '[2PR_PENDING]'
+                f'{CONFIRMATION_MARKER}'
             ),
         }
 
@@ -69,9 +71,23 @@ def validate_two_person_approval(
             'message': (
                 f'SECURITY ERROR: Self-approval is not permitted. The user who requested this action '
                 f'({requester_user_id.strip()}) cannot also approve it. A different authorized user must confirm. '
-                '[2PR_PENDING]'
+                f'{CONFIRMATION_MARKER}'
             ),
         }
+
+    if requester_user_id.startswith("github:"):
+        github_requester = requester_user_id[len("github:"):]
+        approver_github_handle = session_attributes.get("approver_github_handle", "")
+        if approver_github_handle and approver_github_handle.lower() == github_requester.lower():
+            return {
+                'status': 'error',
+                'message': (
+                    f'SECURITY ERROR: Self-approval is not permitted. '
+                    f'The GitHub requester (@{github_requester}) cannot also be the Slack approver. '
+                    'A different authorized user must confirm this action. '
+                    f'{CONFIRMATION_MARKER}'
+                ),
+            }
 
     if auth_policy == "maintainer":
         if session_attributes.get('approver_is_admin') != 'True':
@@ -80,7 +96,7 @@ def validate_two_person_approval(
                 'message': (
                     'SECURITY ERROR: This maintainer operation requires approval from an admin. '
                     'Please have an admin reply to confirm. '
-                    '[2PR_PENDING]'
+                    f'{CONFIRMATION_MARKER}'
                 ),
             }
 
@@ -91,7 +107,7 @@ def validate_two_person_approval(
                 'message': (
                     'SECURITY ERROR: This admin operation requires approval from a different admin. '
                     'Please have another admin reply to confirm. '
-                    '[2PR_PENDING]'
+                    f'{CONFIRMATION_MARKER}'
                 ),
             }
 

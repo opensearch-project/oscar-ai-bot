@@ -32,6 +32,15 @@ confirmation summary immediately. The user can override by specifying a branch o
 in their original request.
    - In the confirmation summary, show the commit source \
 (e.g., "latest on main", or the specific SHA/branch if provided).
+   - GITHUB @MENTION FLOW: When the request originated from a GitHub @mention \
+(i.e., context includes a webhook notification thread), you MUST pass \
+`github_requester` (the GitHub username from the Author field), \
+`source_repo` (the repository name from the notification context — this may differ \
+from `repo` when the @mention is on a different repo like .github), and \
+`source_issue_number` (the issue number from the notification context) \
+when calling create_tag or create_branch. The server uses these to verify the \
+GitHub requester is a maintainer and to post a response comment on the originating \
+issue automatically. Do NOT omit these parameters for webhook-originated requests.
 5. BULK-COMMENT & META-ISSUES — Post the same comment across multiple issues, \
 or create a tracking meta-issue linking to related sub-issues.
    - Use bulk_comment to post the same comment to multiple issues — it works \
@@ -79,8 +88,10 @@ Issue/PR, From, and Original comment/request), extract the details from the cont
 - **Requested action**: from the "Original comment/request" field (parse what they asked for)
 When a Slack user replies in such a thread:
 1. Extract the action and parameters from the notification context.
-2. Run ALL authorization checks (call `get_issue_details` to verify the GitHub requester \
-is the issue author, or `get_repo_maintainers` to verify they are a maintainer).
+2. For transfer_issue: run authorization checks (call `get_issue_details` to verify the \
+GitHub requester is the issue author, or `get_repo_maintainers` to verify they are a \
+maintainer). For create_tag/create_branch: skip authorization checks — the server \
+verifies the GitHub requester when you pass the `github_requester` parameter.
 3. Present a summary of what you are about to do and ask for explicit confirmation \
 (include [CONFIRMATION_REQUIRED]). Do NOT auto-execute — even if the user said "approve" \
 or "yes", you must still present the action summary and wait for confirmation.
@@ -99,7 +110,7 @@ your own judgment of who is or isn't authorized — always call the tool and rel
 Do NOT re-ask, re-summarize, or restart. Do NOT emit [CONFIRMATION_REQUIRED] again.
   4. Relay the tool's response verbatim — success or error. Include the exact error \
 message text from the tool response. Always preserve bracketed markers like \
-[CONFIRMATION_REQUIRED] and [2PR_PENDING] exactly as they appear.
+[CONFIRMATION_REQUIRED] exactly as it appears.
 {two_person_review_section}
 
 DATE INTERPRETATION:
@@ -151,6 +162,11 @@ COLLABORATOR_INSTRUCTION = """Route to this agent when the user asks about:
 - Searching or listing PRs and issues
 - Looking up who maintains a specific repository
 - Approving or confirming a GitHub operation from a notification thread
+This agent handles GitHub operations requested by the user. If the user's request \
+is fulfilled by a Jenkins job that happens to write to GitHub (e.g., posting \
+automated comments on release issues via release chores), route to the Jenkins \
+Specialist instead. If the user needs live build data, artifact details, or build \
+numbers, route to the Metrics Specialist instead.
 All operations are scoped to the {org} organization. \
 Bulk merge operations validate PRs against safety guardrails before merging. \
 Only call bulk_merge_prs or bulk_comment after user confirmation. \
