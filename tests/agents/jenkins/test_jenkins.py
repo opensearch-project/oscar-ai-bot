@@ -23,7 +23,8 @@ from lambda_function import format_parameters_as_bullets  # noqa: E402
 
 _JENKINS_ENV = {
     'JENKINS_URL': 'https://test-jenkins.example.com',
-    'JENKINSFILE_GITHUB_REPO': 'https://github.com/test/repo',
+    'JENKINSFILE_GITHUB_REPO': 'test-org/test-repo',
+    'JENKINS_SECRET_NAME': 'test-secret',
 }
 
 
@@ -40,36 +41,94 @@ class TestJenkinsCredentials(unittest.TestCase):
     def setUp(self):
         _reset_config_cache()
 
-    @patch('jenkins_client.config')
-    def test_load_credentials_success(self, mock_config):
+    def test_load_credentials_success(self):
         """Test successful credential loading."""
-        mock_config.jenkins_api_token = 'testuser:testtoken'
-
-        creds = JenkinsCredentials()
+        creds = JenkinsCredentials('testuser:testtoken')
         auth = creds.get_auth()
 
         self.assertEqual(creds.get_username(), 'testuser')
         self.assertIsNotNone(auth)
 
-    @patch('jenkins_client.config')
-    def test_load_credentials_invalid_format(self, mock_config):
+    def test_load_credentials_invalid_format(self):
         """Test credential loading with invalid format."""
-        mock_config.jenkins_api_token = 'invalidtoken'
-
-        creds = JenkinsCredentials()
+        creds = JenkinsCredentials('invalidtoken')
 
         with self.assertRaises(Exception):
             creds.get_auth()
 
-    @patch('jenkins_client.config')
-    def test_load_credentials_missing_token(self, mock_config):
+    def test_load_credentials_missing_token(self):
         """Test credential loading with missing token."""
-        mock_config.jenkins_api_token = None
-
-        creds = JenkinsCredentials()
+        creds = JenkinsCredentials('')
 
         with self.assertRaises(Exception):
             creds.get_auth()
+
+
+@patch.dict(os.environ, _JENKINS_ENV)
+class TestJenkinsConfigTokens(unittest.TestCase):
+    """Test tier-based token selection and secret loading in JenkinsConfig."""
+
+    def _make_config(self, secret):
+        from config import JenkinsConfig
+        with patch('config.JenkinsConfig._load_jenkins_secret', return_value=secret):
+            return JenkinsConfig()
+
+    def test_loads_readonly_token_from_secret(self):
+        cfg = self._make_config({'jenkins_api_token': 'admin:a', 'jenkins_readonly_token': 'ro:r'})
+        self.assertEqual(cfg.jenkins_readonly_token, 'ro:r')
+
+    def test_privileged_tier_returns_admin_token(self):
+        cfg = self._make_config({'jenkins_api_token': 'admin:a', 'jenkins_readonly_token': 'ro:r'})
+        self.assertEqual(cfg.get_token_for_access_tier('privileged'), 'admin:a')
+
+    def test_limited_tier_returns_readonly_token(self):
+        cfg = self._make_config({'jenkins_api_token': 'admin:a', 'jenkins_readonly_token': 'ro:r'})
+        self.assertEqual(cfg.get_token_for_access_tier('limited'), 'ro:r')
+
+    def test_unknown_tier_returns_readonly_token(self):
+        """Fail closed: an unrecognized tier never receives the admin token."""
+        cfg = self._make_config({'jenkins_api_token': 'admin:a', 'jenkins_readonly_token': 'ro:r'})
+        self.assertEqual(cfg.get_token_for_access_tier('superuser'), 'ro:r')
+        self.assertEqual(cfg.get_token_for_access_tier(''), 'ro:r')
+
+    def test_privileged_tier_without_admin_token_raises(self):
+        cfg = self._make_config({'jenkins_readonly_token': 'ro:r'})
+        with self.assertRaises(PermissionError):
+            cfg.get_token_for_access_tier('privileged')
+
+    def test_limited_tier_without_readonly_token_raises(self):
+        """Limited users are denied rather than falling back to the admin token."""
+        cfg = self._make_config({'jenkins_api_token': 'admin:a'})
+        with self.assertRaises(PermissionError):
+            cfg.get_token_for_access_tier('limited')
+
+    def test_missing_readonly_token_logs_warning(self):
+        with self.assertLogs('config', level='WARNING') as logs:
+            self._make_config({'jenkins_api_token': 'admin:a'})
+        self.assertTrue(any('JENKINS_READONLY_TOKEN' in line for line in logs.output))
+
+    def test_load_secret_without_secret_name_returns_empty(self):
+        from config import JenkinsConfig
+        with patch.dict(os.environ, {'JENKINS_SECRET_NAME': ''}):
+            self.assertEqual(JenkinsConfig._load_jenkins_secret(MagicMock()), {})
+
+    @patch('config.boto3')
+    def test_load_secret_parses_json(self, mock_boto3):
+        from config import JenkinsConfig
+        client = mock_boto3.session.Session.return_value.client.return_value
+        client.get_secret_value.return_value = {
+            'SecretString': '{"jenkins_api_token": "admin:a", "jenkins_readonly_token": "ro:r"}',
+        }
+        secret = JenkinsConfig._load_jenkins_secret(MagicMock())
+        self.assertEqual(secret, {'jenkins_api_token': 'admin:a', 'jenkins_readonly_token': 'ro:r'})
+        client.get_secret_value.assert_called_once_with(SecretId='test-secret')
+
+    @patch('config.boto3')
+    def test_load_secret_failure_returns_empty(self, mock_boto3):
+        from config import JenkinsConfig
+        client = mock_boto3.session.Session.return_value.client.return_value
+        client.get_secret_value.side_effect = Exception('boom')
+        self.assertEqual(JenkinsConfig._load_jenkins_secret(MagicMock()), {})
 
 
 def _build_test_registry():
@@ -183,14 +242,16 @@ class TestJobDefinitions(unittest.TestCase):
 class TestJenkinsClient(unittest.TestCase):
     """Test Jenkins client functionality."""
 
-    @patch('jenkins_client.config')
-    def setUp(self, mock_config):
+    @patch('config.JenkinsConfig._load_jenkins_secret', return_value={'jenkins_api_token': 'testuser:testtoken', 'jenkins_readonly_token': 'readonly:rotoken', 'github_token': ''})
+    def setUp(self, mock_secret):
         """Set up test client with a test registry."""
-        mock_config.jenkins_api_token = 'testuser:testtoken'
-        mock_config.request_timeout = 30
-        mock_config.verify_ssl = True
+        os.environ.update(_JENKINS_ENV)
+        _reset_config_cache()
         self.registry = _build_test_registry()
-        self.client = JenkinsClient(self.registry)
+        self.client = JenkinsClient(self.registry, 'testuser:testtoken')
+
+    def tearDown(self):
+        _reset_config_cache()
 
     def test_get_job_info_success(self):
         """Test successful job info retrieval."""
@@ -251,6 +312,7 @@ class TestLambdaHandler(unittest.TestCase):
                 {'name': 'job_name', 'value': 'docker-scan'},
                 {'name': 'IMAGE_FULL_NAME', 'value': 'alpine:3.19'},
             ],
+            'sessionAttributes': {'access_tier': 'privileged'},
         }
 
         result = lambda_handler(event, None)
@@ -272,6 +334,7 @@ class TestLambdaHandler(unittest.TestCase):
                 {'name': 'IMAGE_FULL_NAME', 'value': 'alpine:3.19'},
                 {'name': 'confirmed', 'value': 'false'},
             ],
+            'sessionAttributes': {'access_tier': 'privileged'},
         }
 
         result = lambda_handler(event, None)
@@ -337,8 +400,7 @@ class TestTwoPersonApproval(unittest.TestCase):
         for name, value in extra_params.items():
             params.append({'name': name, 'value': value})
         event = {'function': 'trigger_job', 'parameters': params}
-        if session_attrs is not None:
-            event['sessionAttributes'] = session_attrs
+        event['sessionAttributes'] = session_attrs if session_attrs is not None else {'access_tier': 'privileged'}
         return event
 
     @patch('lambda_function.JenkinsClient')
@@ -349,7 +411,7 @@ class TestTwoPersonApproval(unittest.TestCase):
         mock_config.enable_2pr = True
         mock_get_registry.return_value = _build_test_registry()
 
-        result = lambda_handler(self._trigger_event(session_attrs={}), None)
+        result = lambda_handler(self._trigger_event(session_attrs={'access_tier': 'privileged'}), None)
         body = result['response']['functionResponse']['responseBody']['TEXT']['body']
         self.assertIn('SECURITY ERROR', body)
         mock_client_cls.return_value.trigger_job.assert_not_called()
@@ -363,6 +425,7 @@ class TestTwoPersonApproval(unittest.TestCase):
         mock_get_registry.return_value = _build_test_registry()
 
         event = self._trigger_event(session_attrs={
+            'access_tier': 'privileged',
             'requester_user_id': 'U_SAME', 'approver_user_id': 'U_SAME',
         })
         result = lambda_handler(event, None)
@@ -383,7 +446,9 @@ class TestTwoPersonApproval(unittest.TestCase):
         mock_client.trigger_job.return_value = {'status': 'success', 'workflow_url': 'https://j/job/docker-scan/1/'}
 
         event = self._trigger_event(session_attrs={
+            'access_tier': 'privileged',
             'requester_user_id': 'U_REQ', 'approver_user_id': 'U_APP',
+            'approver_is_global_admin': 'true', 'approver_authorized_agents': '',
         })
         result = lambda_handler(event, None)
         body = result['response']['functionResponse']['responseBody']['TEXT']['body']
@@ -411,6 +476,100 @@ class TestTwoPersonApproval(unittest.TestCase):
         body = result['response']['functionResponse']['responseBody']['TEXT']['body']
         self.assertIn('Success', body)
         mock_client.trigger_job.assert_called_once()
+
+    def _run_with_approver(self, mock_config, mock_get_registry, mock_client_cls, approver_attrs, enable_2pr=True):
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = enable_2pr
+        mock_get_registry.return_value = _build_test_registry()
+        mock_client_cls.return_value.trigger_job.return_value = {
+            'status': 'success', 'workflow_url': 'https://j/job/docker-scan/1/',
+        }
+        attrs = {
+            'is_global_admin': 'false', 'authorized_agents': 'jenkins',
+            'requester_user_id': 'U_REQ', 'approver_user_id': 'U_APP',
+        }
+        attrs.update(approver_attrs)
+        result = lambda_handler(self._trigger_event(session_attrs=attrs), None)
+        return result['response']['functionResponse']['responseBody']['TEXT']['body']
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_global_admin_approver_proceeds(self, mock_config, mock_get_registry, mock_client_cls):
+        body = self._run_with_approver(mock_config, mock_get_registry, mock_client_cls, {
+            'approver_is_global_admin': 'true', 'approver_authorized_agents': '',
+        })
+        self.assertIn('Success', body)
+        mock_client_cls.return_value.trigger_job.assert_called_once()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_jenkins_listed_approver_proceeds(self, mock_config, mock_get_registry, mock_client_cls):
+        body = self._run_with_approver(mock_config, mock_get_registry, mock_client_cls, {
+            'approver_is_global_admin': 'false', 'approver_authorized_agents': 'github,jenkins',
+        })
+        self.assertIn('Success', body)
+        mock_client_cls.return_value.trigger_job.assert_called_once()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_other_agent_only_approver_rejected(self, mock_config, mock_get_registry, mock_client_cls):
+        """Privilege on a different agent does not let a user approve Jenkins triggers."""
+        body = self._run_with_approver(mock_config, mock_get_registry, mock_client_cls, {
+            'approver_is_global_admin': 'false', 'approver_authorized_agents': 'github',
+        })
+        self.assertIn('Jenkins execution access', body)
+        self.assertIn('[2PR_PENDING]', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_unprivileged_approver_rejected(self, mock_config, mock_get_registry, mock_client_cls):
+        body = self._run_with_approver(mock_config, mock_get_registry, mock_client_cls, {
+            'approver_is_global_admin': 'false', 'approver_authorized_agents': '',
+        })
+        self.assertIn('Jenkins execution access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_approver_without_privilege_attributes_fails_closed(self, mock_config, mock_get_registry, mock_client_cls):
+        body = self._run_with_approver(mock_config, mock_get_registry, mock_client_cls, {})
+        self.assertIn('Jenkins execution access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_unprivileged_approver_rejected_when_2pr_disabled(self, mock_config, mock_get_registry, mock_client_cls):
+        """An approver is still checked when present, even with ENABLE_2PR off."""
+        body = self._run_with_approver(mock_config, mock_get_registry, mock_client_cls, {
+            'approver_is_global_admin': 'false', 'approver_authorized_agents': '',
+        }, enable_2pr=False)
+        self.assertIn('Jenkins execution access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+
+class TestIsJenkinsPrivileged(unittest.TestCase):
+
+    def test_global_admin(self):
+        from lambda_function import _is_jenkins_privileged
+        self.assertTrue(_is_jenkins_privileged('true', ''))
+        self.assertTrue(_is_jenkins_privileged(' TRUE ', None))
+
+    def test_jenkins_listed(self):
+        from lambda_function import _is_jenkins_privileged
+        self.assertTrue(_is_jenkins_privileged('false', 'github, jenkins'))
+
+    def test_not_privileged(self):
+        from lambda_function import _is_jenkins_privileged
+        self.assertFalse(_is_jenkins_privileged('false', 'github'))
+        self.assertFalse(_is_jenkins_privileged(None, None))
+        self.assertFalse(_is_jenkins_privileged('false', 'jenkins-readonly'))
 
 
 class TestValidateBuildParams(unittest.TestCase):
@@ -638,10 +797,6 @@ class TestJenkinsfileDiscovery(unittest.TestCase):
         self.assertEqual(len(paths), 3)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class TestJenkinsfileAnnotations(unittest.TestCase):
     """A job's registry entry comes from its annotations, so nothing in them may be dropped."""
 
@@ -709,3 +864,287 @@ class TestJenkinsfileAnnotations(unittest.TestCase):
     def test_missing_job_name_is_rejected(self):
         with self.assertRaises(ValueError):
             self._parse('// @description: A job with no name\n')
+
+
+@patch.dict(os.environ, _JENKINS_ENV)
+class TestAccessControl(unittest.TestCase):
+    """Test access tier token selection and enforcement."""
+
+    def setUp(self):
+        _reset_config_cache()
+
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_limited_user_gets_readonly_token(self, mock_config, mock_get_registry):
+        """Test that limited access tier selects readonly token."""
+        from lambda_function import lambda_handler
+
+        mock_config.get_token_for_access_tier.return_value = 'readonly-user:readonly-token'
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'list_jobs',
+            'parameters': [],
+            'sessionAttributes': {'access_tier': 'limited'},
+        }
+
+        lambda_handler(event, None)
+        mock_config.get_token_for_access_tier.assert_called_with('limited')
+
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_privileged_user_gets_admin_token(self, mock_config, mock_get_registry):
+        """Test that privileged access tier selects admin token."""
+        from lambda_function import lambda_handler
+
+        mock_config.get_token_for_access_tier.return_value = 'admin-user:admin-token'
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'list_jobs',
+            'parameters': [],
+            'sessionAttributes': {'access_tier': 'privileged'},
+        }
+
+        lambda_handler(event, None)
+        mock_config.get_token_for_access_tier.assert_called_with('privileged')
+
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_missing_access_tier_defaults_to_limited(self, mock_config, mock_get_registry):
+        """Test that missing access_tier defaults to limited (fail safe)."""
+        from lambda_function import lambda_handler
+
+        mock_config.get_token_for_access_tier.return_value = 'readonly-user:readonly-token'
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'list_jobs',
+            'parameters': [],
+            'sessionAttributes': {},
+        }
+
+        lambda_handler(event, None)
+        mock_config.get_token_for_access_tier.assert_called_with('limited')
+
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_no_session_attributes_defaults_to_limited(self, mock_config, mock_get_registry):
+        """Test that missing sessionAttributes defaults to limited."""
+        from lambda_function import lambda_handler
+
+        mock_config.get_token_for_access_tier.return_value = 'readonly-user:readonly-token'
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'list_jobs',
+            'parameters': [],
+        }
+
+        lambda_handler(event, None)
+        mock_config.get_token_for_access_tier.assert_called_with('limited')
+
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_permission_error_returns_access_denied(self, mock_config, mock_get_registry):
+        """Test that PermissionError from config returns error response."""
+        from lambda_function import lambda_handler
+
+        mock_config.get_token_for_access_tier.side_effect = PermissionError("Read-only access is not configured. Access denied.")
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'get_build_status',
+            'parameters': [],
+            'sessionAttributes': {'access_tier': 'limited'},
+        }
+
+        result = lambda_handler(event, None)
+        response_body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertIn('Access denied', response_body)
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_unknown_tier_fails_closed_blocks_trigger(self, mock_config, mock_get_registry, mock_client_cls):
+        """An unrecognized access_tier must be treated as limited (fail closed)."""
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'trigger_job',
+            'parameters': [
+                {'name': 'job_name', 'value': 'docker-scan'},
+                {'name': 'confirmed', 'value': 'true'},
+            ],
+            'sessionAttributes': {'access_tier': 'bogus-tier'},
+        }
+        result = lambda_handler(event, None)
+        body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertIn('elevated access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_mixed_case_limited_tier_still_blocks(self, mock_config, mock_get_registry, mock_client_cls):
+        """Casing/whitespace in the tier must not bypass the limited block."""
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = {
+            'function': 'trigger_job',
+            'parameters': [
+                {'name': 'job_name', 'value': 'docker-scan'},
+                {'name': 'confirmed', 'value': 'true'},
+            ],
+            'sessionAttributes': {'access_tier': '  LIMITED '},
+        }
+        result = lambda_handler(event, None)
+        body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertIn('elevated access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_limited_read_response_tagged_not_triggerable(self, mock_config, mock_get_registry, mock_client_cls):
+        """A limited user's list_jobs response is tagged triggerable=False with a note."""
+        from lambda_function import lambda_handler
+        mock_config.get_token_for_access_tier.return_value = 'readonly-user:readonly-token'
+        mock_get_registry.return_value = _build_test_registry()
+        mock_client_cls.return_value.list_available_jobs.return_value = {
+            'status': 'success',
+            'jobs': {'docker-scan': {'description': 'scan', 'parameters': {}}},
+        }
+
+        event = {
+            'function': 'list_jobs',
+            'parameters': [],
+            'sessionAttributes': {'access_tier': 'limited'},
+        }
+        result = lambda_handler(event, None)
+        body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertIn('triggerable', body)
+        self.assertIn('Read-only access', body)
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_privileged_read_response_not_tagged(self, mock_config, mock_get_registry, mock_client_cls):
+        """A privileged user's list_jobs response is NOT tagged."""
+        from lambda_function import lambda_handler
+        mock_config.get_token_for_access_tier.return_value = 'admin-user:admin-token'
+        mock_get_registry.return_value = _build_test_registry()
+        mock_client_cls.return_value.list_available_jobs.return_value = {
+            'status': 'success',
+            'jobs': {'docker-scan': {'description': 'scan', 'parameters': {}}},
+        }
+
+        event = {
+            'function': 'list_jobs',
+            'parameters': [],
+            'sessionAttributes': {'access_tier': 'privileged'},
+        }
+        result = lambda_handler(event, None)
+        body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertNotIn('triggerable', body)
+
+
+@patch.dict(os.environ, _JENKINS_ENV)
+class TestAccessTierDerivation(unittest.TestCase):
+    """Access tier is derived from per-agent GitHub-identity attributes.
+
+    A user is privileged for Jenkins iff they are a global admin OR listed
+    under agents.jenkins. Privilege for a different agent must NOT grant
+    Jenkins access. Fails closed when attributes are absent.
+    """
+
+    def setUp(self):
+        _reset_config_cache()
+
+    def tearDown(self):
+        _reset_config_cache()
+
+    def _list_jobs_event(self, session_attrs):
+        return {
+            'function': 'trigger_job',
+            'parameters': [
+                {'name': 'job_name', 'value': 'docker-scan'},
+                {'name': 'IMAGE_FULL_NAME', 'value': 'alpine:3.19'},
+                {'name': 'confirmed', 'value': 'true'},
+            ],
+            'sessionAttributes': session_attrs,
+        }
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_global_admin_can_trigger(self, mock_config, mock_get_registry, mock_client_cls):
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = self._list_jobs_event({'is_global_admin': 'true', 'authorized_agents': ''})
+        lambda_handler(event, None)
+        mock_client_cls.return_value.trigger_job.assert_called_once()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_jenkins_listed_user_can_trigger(self, mock_config, mock_get_registry, mock_client_cls):
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = self._list_jobs_event({'is_global_admin': 'false', 'authorized_agents': 'jenkins'})
+        lambda_handler(event, None)
+        mock_client_cls.return_value.trigger_job.assert_called_once()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_other_agent_only_user_is_blocked(self, mock_config, mock_get_registry, mock_client_cls):
+        """A user privileged for a DIFFERENT agent is limited on Jenkins."""
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = self._list_jobs_event({'is_global_admin': 'false', 'authorized_agents': 'metrics'})
+        result = lambda_handler(event, None)
+        body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertIn('elevated access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_no_privilege_is_blocked(self, mock_config, mock_get_registry, mock_client_cls):
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = self._list_jobs_event({'is_global_admin': 'false', 'authorized_agents': ''})
+        result = lambda_handler(event, None)
+        body = result['response']['functionResponse']['responseBody']['TEXT']['body']
+        self.assertIn('elevated access', body)
+        mock_client_cls.return_value.trigger_job.assert_not_called()
+
+    @patch('lambda_function.JenkinsClient')
+    @patch('lambda_function.get_job_registry')
+    @patch('lambda_function.config')
+    def test_legacy_access_tier_fallback(self, mock_config, mock_get_registry, mock_client_cls):
+        """When per-agent attrs are absent, fall back to a direct access_tier."""
+        from lambda_function import lambda_handler
+        mock_config.enable_2pr = False
+        mock_get_registry.return_value = _build_test_registry()
+
+        event = self._list_jobs_event({'access_tier': 'privileged'})
+        lambda_handler(event, None)
+        mock_client_cls.return_value.trigger_job.assert_called_once()
+
+
+if __name__ == '__main__':
+    unittest.main()
