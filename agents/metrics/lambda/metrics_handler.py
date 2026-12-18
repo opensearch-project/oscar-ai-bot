@@ -62,6 +62,7 @@ def handle_integration_test_failures(params: Dict[str, Any]) -> Dict[str, Any]:
         }},
     }
 
+    incomplete = {'error': 'Incomplete integration test results. Current failure count is unknown.'}
     checked = 0
     failed = 0
     failures = []
@@ -69,10 +70,16 @@ def handle_integration_test_failures(params: Dict[str, Any]) -> Dict[str, Any]:
     while True:
         response = opensearch_request('GET', '/opensearch-integration-test-results-*/_search', query)
         if response.get('timed_out') or response.get('_shards', {}).get('failed'):
-            return {'error': 'Incomplete integration test results. Current failure count is unknown.'}
-        page = response['aggregations']['configurations']
-        for bucket in page['buckets']:
-            latest = bucket['latest']['hits']['hits'][0]['_source']
+            return incomplete
+        page = response.get('aggregations', {}).get('configurations', {})
+        buckets = page.get('buckets')
+        if not isinstance(buckets, list):
+            return incomplete
+        for bucket in buckets:
+            hits = bucket.get('latest', {}).get('hits', {}).get('hits')
+            if not hits or not bucket.get('key'):
+                return incomplete
+            latest = hits[0].get('_source', {})
             status = latest.get('component_build_result')
             if status not in ('passed', 'failed'):
                 return {'error': 'Missing or unrecognized integration test status. Current failure count is unknown.'}
@@ -81,9 +88,13 @@ def handle_integration_test_failures(params: Dict[str, Any]) -> Dict[str, Any]:
                 failed += 1
                 if len(failures) < 25:
                     failures.append({**bucket['key'], **latest})
-        if not page.get('after_key') or len(page['buckets']) < composite['size']:
+        # A short page can still have a continuation key.
+        cursor = page.get('after_key')
+        if not cursor:
             break
-        composite['after'] = page['after_key']
+        if cursor == composite.get('after'):
+            return incomplete
+        composite['after'] = cursor
 
     if not checked:
         return {'found': False, 'message': 'No integration test results indexed for this version and build.'}

@@ -74,16 +74,24 @@ def test_counts_all_pages_even_when_details_are_truncated(metrics):
     invoke, search = metrics
     cursor = {'component': 'z', 'platform': 'linux', 'architecture': 'x64', 'distribution': 'tar'}
     search.side_effect = [
-        page(*(bucket(str(n), 'failed') for n in range(100)), after_key=cursor),
-        page(bucket('zzz', 'failed')),
+        page(bucket('a', 'passed'), after_key=cursor),
+        page(*(bucket(f'z{n}', 'failed') for n in range(26))),
     ]
 
     result = invoke(**BUILD)
 
     assert search.call_args.args[2]['aggs']['configurations']['composite']['after'] == cursor
-    assert result['failed_configurations'] == 101
+    assert result['failed_configurations'] == 26
     assert result['truncated'] is True
     assert len(result['failures']) == 25
+
+
+def test_non_advancing_cursor_does_not_return_a_partial_count(metrics):
+    invoke, search = metrics
+    repeated = page(bucket('alerting', 'failed'), after_key={'component': 'alerting'})
+    search.side_effect = [repeated, repeated]
+    assert 'unknown' in invoke(**BUILD)['error']
+    assert search.call_count == 2
 
 
 def test_missing_results_are_distinct_from_all_passing(metrics):
@@ -97,12 +105,13 @@ def test_missing_results_are_distinct_from_all_passing(metrics):
 
 @pytest.mark.parametrize('response', [
     {'timed_out': True}, {'_shards': {'failed': 1}}, page(bucket('alerting', 'unknown')),
+    {'hits': {'hits': []}}, page({'key': {'component': 'alerting'}, 'latest': {'hits': {'hits': []}}}),
 ])
 def test_incomplete_results_never_indicate_success(metrics, response):
     invoke, search = metrics
     search.return_value = response
     result = invoke(**BUILD)
-    assert 'error' in result
+    assert 'unknown' in result['error']
     assert 'failed_configurations' not in result
 
 
