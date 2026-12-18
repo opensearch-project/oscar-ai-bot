@@ -39,6 +39,18 @@ def get_action_groups(lambda_arn: str) -> List[bedrock.CfnAgent.AgentActionGroup
                         },
                     ),
                     bedrock.CfnAgent.FunctionProperty(
+                        name="get_integration_test_failures",
+                        description="List current integration test failures for a distribution build, accounting for reruns. Use this instead of query_metrics for this question.",
+                        parameters={
+                            "version": bedrock.CfnAgent.ParameterDetailProperty(
+                                type="string", description="OpenSearch version, e.g. 2.19.9", required=True,
+                            ),
+                            "distribution_build_number": bedrock.CfnAgent.ParameterDetailProperty(
+                                type="integer", description="Distribution build number, not the RC or integration test run number.", required=True,
+                            ),
+                        },
+                    ),
+                    bedrock.CfnAgent.FunctionProperty(
                         name="get_release_status",
                         description="Get the authoritative release-readiness verdict (red/yellow/green) for a version, computed deterministically from the latest indexed state of the release criteria that gate the milestone still ahead - entrance criteria before the RC is cut, exit criteria after it. Use this whenever the user asks whether a release is ready, a go/no-go, on track, or what its overall status is. The criteria_scope field says which set the verdict covers, and out_of_scope lists unmet criteria that belong to the other milestone and hold nothing up.",
                         parameters={

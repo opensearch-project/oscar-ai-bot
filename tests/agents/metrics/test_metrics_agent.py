@@ -55,6 +55,7 @@ class TestActionGroup:
     def test_all_functions_present(self):
         assert set(_functions()) == {
             'query_metrics',
+            'get_integration_test_failures',
             'get_release_status',
             'get_release_window',
             'list_active_releases',
@@ -66,6 +67,13 @@ class TestActionGroup:
         assert params['query'].required is True
         assert params['version'].required is True
         assert params['memory_id'].required is False
+
+    def test_current_failures_require_version_and_distribution_build(self):
+        params = _functions()['get_integration_test_failures'].parameters
+        assert params['version'].required is True
+        assert params['distribution_build_number'].required is True
+        assert params['distribution_build_number'].type == 'integer'
+        assert 'get_integration_test_failures' in MetricsAgent().get_agent_instruction()
 
     def test_status_and_window_take_only_a_required_version(self):
         functions = _functions()

@@ -37,6 +37,16 @@ Metrics Lambda
 4. **Agentic Search** — The enhanced query is sent to OpenSearch with a search pipeline parameter. The flow agent on the cluster translates the natural language to DSL and executes the query.
 5. **Data Processing** — Results are deduplicated, aggregated, and summarized before being returned to the Bedrock agent.
 
+### Current integration test failures
+
+For “List integration test failures for build 12394 for 2.19.9”, the agent calls
+`get_integration_test_failures` with the version and distribution build number.
+This lookup queries `opensearch-integration-test-results-*` directly across months.
+It selects the highest integration test build number for each component, platform,
+architecture and distribution before counting failures. A passing rerun therefore
+clears only its own configuration. The response lists up to 25 failures and reports
+the full count. Missing results and partial searches cannot establish a clean build.
+
 ## Agentic Pipeline Prerequisites
 
 Before the Metrics agent can use agentic search, the OpenSearch cluster must have the following configured:
