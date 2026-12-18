@@ -26,7 +26,8 @@ from config import config
 # Pre-agentic fallback: uncomment if direct DSL routing is needed
 # from helper_functions import (handle_component_resolution,
 #                               handle_rc_build_mapping)
-from metrics_handler import handle_metrics_query
+from metrics_handler import (handle_integration_test_failures,
+                             handle_metrics_query)
 from release_handler import (handle_get_release_status,
                              handle_get_release_window,
                              handle_list_active_releases,
@@ -98,7 +99,10 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         #     logger.info(f"LAMBDA_HANDLER [{request_id}]: Routing to handle_rc_build_mapping")
         #     result = handle_rc_build_mapping(params)
 
-        if function_name == 'get_release_status':
+        if function_name == 'get_integration_test_failures':
+            result = handle_integration_test_failures(params)
+
+        elif function_name == 'get_release_status':
             logger.info(f"LAMBDA_HANDLER [{request_id}]: Routing to handle_get_release_status")
             result = handle_get_release_status(params, request_id)
 

@@ -9,12 +9,12 @@
 """
 Metrics Handler for Metrics Lambda Functions.
 
-This module provides the main metrics query handling logic using agentic search.
-The conversational agent on the OpenSearch side handles index routing, so this
-handler only needs to enhance the query, execute the search, and return results.
+Free-form queries use agentic search. Current integration test failures for a
+distribution build require a fixed query that also sees passing reruns.
 
 Functions:
     handle_metrics_query: Main metrics query handler using agentic search
+    handle_integration_test_failures: Latest integration results for a build
 """
 
 import logging
@@ -30,6 +30,84 @@ from summary_generators import (generate_build_summary,
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
+
+
+def handle_integration_test_failures(params: Dict[str, Any]) -> Dict[str, Any]:
+    """Read the latest result per configuration for one distribution build, including passing reruns."""
+    from aws_utils import opensearch_request
+
+    version = params.get('version')
+    build = str(params.get('distribution_build_number', '')).strip()
+    if not isinstance(version, str) or not version.strip() or not build.isascii() or not build.isdecimal():
+        return {'error': 'Provide a version and a numeric distribution build number.'}
+
+    # Match ComponentIntegTestStatus.componentIntegTestTopResultsQuery in opensearch-build-libraries,
+    # grouping across components as well. Filtering on failure here would hide passing reruns.
+    dimensions = ('component', 'platform', 'architecture', 'distribution')
+    sources = [{field: {'terms': {'field': field, 'missing_bucket': True}}} for field in dimensions]
+    composite: Dict[str, Any] = {'size': 100, 'sources': sources}
+    query = {
+        'size': 0,
+        'query': {'bool': {'filter': [
+            {'term': {'version': version}},
+            {'term': {'distribution_build_number': int(build)}},
+        ]}},
+        'aggs': {'configurations': {
+            'composite': composite,
+            'aggs': {'latest': {'top_hits': {
+                'size': 1,
+                'sort': [{'integ_test_build_number': 'desc'}],
+                '_source': ['component_build_result', 'integ_test_build_number', 'with_security', 'without_security'],
+            }}},
+        }},
+    }
+
+    incomplete = {'error': 'Incomplete integration test results. Current failure count is unknown.'}
+    checked = 0
+    failed = 0
+    failures = []
+    # Bound the tool response, but count every configuration across all pages.
+    while True:
+        response = opensearch_request('GET', '/opensearch-integration-test-results-*/_search', query)
+        if response.get('timed_out') or response.get('_shards', {}).get('failed'):
+            return incomplete
+        page = response.get('aggregations', {}).get('configurations', {})
+        buckets = page.get('buckets')
+        if not isinstance(buckets, list):
+            return incomplete
+        for bucket in buckets:
+            hits = bucket.get('latest', {}).get('hits', {}).get('hits')
+            if not hits or not bucket.get('key'):
+                return incomplete
+            latest = hits[0].get('_source', {})
+            status = latest.get('component_build_result')
+            if status not in ('passed', 'failed'):
+                return {'error': 'Missing or unrecognized integration test status. Current failure count is unknown.'}
+            checked += 1
+            if status == 'failed':
+                failed += 1
+                if len(failures) < 25:
+                    failures.append({**bucket['key'], **latest})
+        # A short page can still have a continuation key.
+        cursor = page.get('after_key')
+        if not cursor:
+            break
+        if cursor == composite.get('after'):
+            return incomplete
+        composite['after'] = cursor
+
+    if not checked:
+        return {'found': False, 'message': 'No integration test results indexed for this version and build.'}
+    return {
+        'found': True,
+        'version': version,
+        'distribution_build_number': int(build),
+        'data_source': 'opensearch-integration-test-results',
+        'total_configurations': checked,
+        'failed_configurations': failed,
+        'failures': failures,
+        'truncated': failed > len(failures),
+    }
 
 
 def handle_metrics_query(params: Dict[str, Any], request_id: Optional[str] = None) -> Dict[str, Any]:
@@ -138,6 +216,13 @@ def handle_metrics_query(params: Dict[str, Any], request_id: Optional[str] = Non
             logger.info(f"METRICS_QUERY [{req_id}]: Resolved index: {first_hit_index}")
         else:
             logger.info(f"METRICS_QUERY [{req_id}]: Resolved index: none (empty result set)")
+
+        # Case-level failures cannot establish current component status or show passing reruns.
+        if any(hit.get('_index', '').startswith('opensearch-integration-test-failures-') for hit in raw_hits):
+            return {
+                'error': 'Test case failures do not establish current status. Use get_integration_test_failures '
+                         'with the version and distribution build number for current failures.',
+            }
 
         if 'integration-test' in first_hit_index:
             results = extract_test_results(opensearch_results)
