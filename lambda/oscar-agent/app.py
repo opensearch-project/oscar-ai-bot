@@ -10,7 +10,7 @@
 OSCAR Agent Lambda Handler.
 Main AWS Lambda handler for OSCAR (OpenSearch Conversational Automation for Release).
 This module handles Slack events, processes them asynchronously, and coordinates
-between Slack, Bedrock agents, and DynamoDB storage.
+between Slack, the AgentCore runtime, and DynamoDB storage.
 Functions:
     lambda_handler: Main AWS Lambda entry point
     process_slack_event: Async Slack event processor

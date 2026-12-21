@@ -178,12 +178,14 @@ def main() -> None:
         secrets_stack=secrets_stack,
         storage_stack=storage_stack,
         agents=agents,
+        runtime_log_group_name=agents_stack.runtime_log_group_name,
         description="OSCAR security monitoring and alarms",
     )
     security_monitoring_stack.add_dependency(permissions_stack)
     security_monitoring_stack.add_dependency(secrets_stack)
     security_monitoring_stack.add_dependency(storage_stack)
     security_monitoring_stack.add_dependency(lambda_stack)
+    security_monitoring_stack.add_dependency(agents_stack)
 
     # Synthesize the CloudFormation templates
     app.synth()

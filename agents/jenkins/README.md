@@ -174,7 +174,7 @@ User in Slack
 Supervisor Agent → routes to Jenkins-Specialist
     │
     ▼
-Bedrock Agent (Jenkins-Specialist)
+Jenkins-Specialist (AgentCore runtime)
     │
     ├─ get_job_info() ──▶ Returns parsed Jenkinsfile data
     ├─ list_jobs()     ──▶ Returns all discovered jobs

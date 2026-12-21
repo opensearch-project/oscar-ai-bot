@@ -103,14 +103,8 @@ class TestLambdaStack:
             "Environment": {
                 "Variables": Match.object_like({
                     "CONTEXT_TABLE_NAME": "oscar-agent-context-dev",
-                    "OSCAR_PRIVILEGED_BEDROCK_AGENT_ID_PARAM_PATH":
-                        "/oscar/dev/bedrock/supervisor-agent-id",
-                    "OSCAR_PRIVILEGED_BEDROCK_AGENT_ALIAS_PARAM_PATH":
-                        "/oscar/dev/bedrock/supervisor-agent-alias",
-                    "OSCAR_LIMITED_BEDROCK_AGENT_ID_PARAM_PATH":
-                        "/oscar/dev/bedrock/limited-supervisor-agent-id",
-                    "OSCAR_LIMITED_BEDROCK_AGENT_ALIAS_PARAM_PATH":
-                        "/oscar/dev/bedrock/limited-supervisor-agent-alias",
+                    "OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH":
+                        "/oscar/dev/agentcore/runtime-arn",
                 }),
             },
         })
@@ -126,12 +120,16 @@ class TestLambdaStack:
             },
         })
 
-    def test_bedrock_invoke_permission_on_supervisor(self, template):
-        """Bedrock should have invoke permission on supervisor Lambda."""
-        template.has_resource_properties("AWS::Lambda::Permission", {
-            "Action": "lambda:InvokeFunction",
-            "Principal": "bedrock.amazonaws.com",
-        })
+    def test_bedrock_service_cannot_invoke_any_lambda(self, template):
+        """Only AgentCore's execution role (IAM) calls the tool Lambdas; no Bedrock service grants remain."""
+        permissions = template.find_resources("AWS::Lambda::Permission")
+        assert not [p for p in permissions.values() if p["Properties"]["Principal"] == "bedrock.amazonaws.com"]
+
+    def test_supervisor_env_has_no_bedrock_agent_settings(self, template):
+        functions = template.find_resources("AWS::Lambda::Function", {
+            "Properties": {"FunctionName": "oscar-supervisor-agent-dev"}})
+        variables = next(iter(functions.values()))["Properties"]["Environment"]["Variables"]
+        assert not [k for k in variables if "BEDROCK_AGENT" in k]
 
     def test_self_invoke_permission(self, template):
         """Supervisor Lambda should have self-invoke permission for async processing."""

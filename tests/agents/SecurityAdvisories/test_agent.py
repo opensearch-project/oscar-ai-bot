@@ -35,64 +35,64 @@ class TestSecurityAdvisoriesAgentInterface:
 
 
 class TestActionGroups:
-    """Action group defines query_vulnerabilities and list_projects."""
+    """Tool group defines query_vulnerabilities and list_projects."""
 
     def test_action_group_returns_list(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         assert isinstance(groups, list)
         assert len(groups) == 1
 
     def test_action_group_has_query_vulnerabilities(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        func_names = [f.name for f in functions]
+        functions = group["functions"]
+        func_names = [f["name"] for f in functions]
         assert "query_vulnerabilities" in func_names
 
     def test_action_group_has_list_projects(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        func_names = [f.name for f in functions]
+        functions = group["functions"]
+        func_names = [f["name"] for f in functions]
         assert "list_projects" in func_names
 
     def test_query_vulnerabilities_has_required_query_param(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        qv_func = next(f for f in functions if f.name == "query_vulnerabilities")
-        assert "query" in qv_func.parameters
-        assert qv_func.parameters["query"].required is True
+        functions = group["functions"]
+        qv_func = next(f for f in functions if f["name"] == "query_vulnerabilities")
+        assert "query" in qv_func["parameters"]
+        assert qv_func["parameters"]["query"]["required"] is True
 
     def test_query_vulnerabilities_has_optional_version_param(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        qv_func = next(f for f in functions if f.name == "query_vulnerabilities")
-        assert "version" in qv_func.parameters
-        assert qv_func.parameters["version"].required is False
+        functions = group["functions"]
+        qv_func = next(f for f in functions if f["name"] == "query_vulnerabilities")
+        assert "version" in qv_func["parameters"]
+        assert qv_func["parameters"]["version"]["required"] is False
 
     def test_query_vulnerabilities_has_optional_project_name_param(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        qv_func = next(f for f in functions if f.name == "query_vulnerabilities")
-        assert "project_name" in qv_func.parameters
-        assert qv_func.parameters["project_name"].required is False
+        functions = group["functions"]
+        qv_func = next(f for f in functions if f["name"] == "query_vulnerabilities")
+        assert "project_name" in qv_func["parameters"]
+        assert qv_func["parameters"]["project_name"]["required"] is False
 
     def test_list_projects_has_no_parameters(self, agent):
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        lp_func = next(f for f in functions if f.name == "list_projects")
-        assert lp_func.parameters == {}
+        functions = group["functions"]
+        lp_func = next(f for f in functions if f["name"] == "list_projects")
+        assert lp_func["parameters"] == {}
 
     def test_no_get_vulnerabilities_function(self, agent):
         """Old get_vulnerabilities function should be replaced."""
-        groups = agent.get_action_groups("arn:aws:lambda:us-east-1:123456789012:function:placeholder")
+        groups = agent.get_tool_groups()
         group = groups[0]
-        functions = group.function_schema.functions
-        func_names = [f.name for f in functions]
+        functions = group["functions"]
+        func_names = [f["name"] for f in functions]
         assert "get_vulnerabilities" not in func_names
 
 

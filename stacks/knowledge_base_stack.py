@@ -508,7 +508,7 @@ class OscarKnowledgeBaseStack(Stack):
             description="Execution role for OSCAR document sync Lambda function"
         )
 
-        # Add permissions for Bedrock agent operations
+        # Add permissions to start and check knowledge base ingestion jobs
         sync_lambda_role.add_to_policy(
             iam.PolicyStatement(
                 sid="BedrockAgentAccess",
@@ -539,7 +539,6 @@ class OscarKnowledgeBaseStack(Stack):
             environment={
                 "KNOWLEDGE_BASE_ID": self.knowledge_base.attr_knowledge_base_id,
                 "DATA_SOURCE_ID": self.data_source.attr_data_source_id,
-                "LOG_LEVEL": "INFO"
             },
             description="Handles automatic Knowledge Base synchronization when documents are updated"
         )
@@ -579,7 +578,6 @@ class OscarKnowledgeBaseStack(Stack):
             memory_size=512,
             description="Upload markdown files from GitHub repos to S3",
             environment={
-                "LOG_LEVEL": "INFO",
                 "BUCKET_NAME": self.documents_bucket.bucket_name
             }
         )

@@ -8,8 +8,8 @@ name = "pypi"
 aws-cdk-lib = "==2.235.0"
 aws-cdk-aws-lambda-python-alpha = "==2.235.0a0"
 constructs = ">=10.0.0"
-boto3 = "==1.39.13"
-botocore = "<1.40.0,>=1.39.13"
+boto3 = "==1.44.11"
+botocore = "==1.44.11"
 urllib3 = "==2.8.0"
 PyJWT = {version = ">=2.14.0", extras = ["crypto"]}
 requests = ">=2.31.0"
@@ -28,6 +28,10 @@ coverage = ">=7.0.0"
 moto = {version = ">=4.2.0", extras = ["dynamodb", "secretsmanager", "ssm"]}
 slack-sdk = ">=3.19.0"
 hypothesis = "~=6.155"
+strands-agents = "==1.67.0"
+bedrock-agentcore = "==1.28.0"
+mcp = "==1.30.0"
+wrapt = "==2.5.2"
 
 [requires]
 python_version = "3.12"

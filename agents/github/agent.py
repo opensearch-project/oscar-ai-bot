@@ -7,7 +7,6 @@ import os
 
 from agents.base_agent import (LambdaConfig, MonitoringConfig,  # noqa: F401
                                OscarAgent, SecretConfig)
-from agents.github.action_groups import get_action_groups
 from agents.github.iam_policies import get_policies
 from agents.github.instructions import (AGENT_INSTRUCTION,
                                         COLLABORATOR_INSTRUCTION)
@@ -39,9 +38,6 @@ class GitHubAgent(OscarAgent):
 
     def get_iam_policies(self, account_id, region, env):
         return get_policies(account_id, region, env)
-
-    def get_action_groups(self, lambda_arn):
-        return get_action_groups(lambda_arn)
 
     def get_agent_instruction(self):
         enable_2pr = (

@@ -12,11 +12,11 @@ from config import config
 
 
 class ResponseBuilder:
-    """Builds standardized responses for Bedrock agent."""
+    """Builds standardized tool responses for the AgentCore runtime."""
 
     @staticmethod
     def create_success_response(action_group: str, function_name: str, message: str) -> Dict[str, Any]:
-        """Create a success response for Bedrock agent.
+        """ Create a success response for the AgentCore runtime.
 
         Args:
             function_name: Name of the function that succeeded
@@ -42,7 +42,7 @@ class ResponseBuilder:
 
     @staticmethod
     def create_error_response(action_group: str, function_name: str, error_message: str) -> Dict[str, Any]:
-        """Create an error response for Bedrock agent.
+        """ Create a error response for the AgentCore runtime.
 
         Args:
             function_name: Name of the function that failed

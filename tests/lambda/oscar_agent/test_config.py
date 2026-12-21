@@ -43,23 +43,16 @@ def _setup_aws(slack_token='xoxb-test', signing_secret='secret123',
         }),
     )
     ssm = boto3.client('ssm', region_name='us-east-1')
-    for param, value in [
-        ('/oscar/test/priv-id', 'agent-priv'),
-        ('/oscar/test/priv-alias', 'alias-priv'),
-        ('/oscar/test/ltd-id', 'agent-ltd'),
-        ('/oscar/test/ltd-alias', 'alias-ltd'),
-    ]:
-        ssm.put_parameter(Name=param, Value=value, Type='String')
+    ssm.put_parameter(Name='/oscar/test/agentcore/runtime-arn', Value=RUNTIME_ARN, Type='String')
 
+
+RUNTIME_ARN = 'arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/oscar_test-abc123'
 
 BASE_ENV = {
     'AWS_REGION': 'us-east-1',
     'CENTRAL_SECRET_NAME': 'oscar-central-env-test',
     'CONTEXT_TABLE_NAME': 'test-context',
-    'OSCAR_PRIVILEGED_BEDROCK_AGENT_ID_PARAM_PATH': '/oscar/test/priv-id',
-    'OSCAR_PRIVILEGED_BEDROCK_AGENT_ALIAS_PARAM_PATH': '/oscar/test/priv-alias',
-    'OSCAR_LIMITED_BEDROCK_AGENT_ID_PARAM_PATH': '/oscar/test/ltd-id',
-    'OSCAR_LIMITED_BEDROCK_AGENT_ALIAS_PARAM_PATH': '/oscar/test/ltd-alias',
+    'OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH': '/oscar/test/agentcore/runtime-arn',
 }
 
 
@@ -91,15 +84,22 @@ class TestConfig:
             assert cfg.channel_allow_list == ['C1', 'C2']
 
     @mock_aws
-    def test_loads_agent_ids_from_ssm(self):
+    def test_loads_runtime_arn_from_ssm(self):
         _setup_aws()
         with patch.dict(os.environ, BASE_ENV, clear=False):
             mod = _load_real_config_module()
             cfg = mod.Config(validate_required=False)
-            assert cfg.oscar_privileged_bedrock_agent_id == 'agent-priv'
-            assert cfg.oscar_privileged_bedrock_agent_alias_id == 'alias-priv'
-            assert cfg.oscar_limited_bedrock_agent_id == 'agent-ltd'
-            assert cfg.oscar_limited_bedrock_agent_alias_id == 'alias-ltd'
+            assert cfg.oscar_agentcore_runtime_arn == RUNTIME_ARN
+
+    @mock_aws
+    def test_missing_runtime_arn_does_not_break_startup(self):
+        """During a cutover deploy the runtime doesn't exist yet; the bot must still start."""
+        _setup_aws()
+        boto3.client('ssm', region_name='us-east-1').delete_parameter(Name='/oscar/test/agentcore/runtime-arn')
+        with patch.dict(os.environ, BASE_ENV, clear=False):
+            mod = _load_real_config_module()
+            cfg = mod.Config(validate_required=True)
+            assert cfg.oscar_agentcore_runtime_arn is None
 
     def test_missing_central_secret_name_returns_empty_tokens(self):
         env = {k: v for k, v in BASE_ENV.items() if k != 'CENTRAL_SECRET_NAME'}
@@ -153,12 +153,6 @@ class TestConfig:
             mod = _load_real_config_module()
             cfg = mod.Config(validate_required=False)
             assert cfg.enable_2pr is True
-
-    def test_agent_timeout_default_90(self):
-        with patch.dict(os.environ, BASE_ENV, clear=False):
-            mod = _load_real_config_module()
-            cfg = mod.Config(validate_required=False)
-            assert cfg.agent_timeout == 90
 
     def test_regex_patterns_populated(self):
         with patch.dict(os.environ, BASE_ENV, clear=False):

@@ -29,7 +29,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         context: Lambda context
 
     Returns:
-        Response for the Bedrock agent
+        Response for the AgentCore runtime
     """
     try:
 

@@ -5,48 +5,28 @@
 """
 Error Handler Module for OSCAR Agent.
 
-This module provides error handling utilities for the OSCAR agent,
-including session expiration detection and user-friendly error messages.
+Turns AgentCore invocation errors into user-friendly messages.
 """
 
 import logging
 
-from botocore.exceptions import ClientError
+from bedrock.agent_invoker import (AgentRequestRejectedError,
+                                   RuntimeNotReadyError)
+from botocore.exceptions import ClientError, ReadTimeoutError
 
 logger = logging.getLogger(__name__)
+
+UPGRADING_MESSAGE = (
+    "OSCAR is being upgraded right now. Please try again in about 15 minutes."
+)
+TIMEOUT_MESSAGE = (
+    "Your query is taking longer than expected. If you asked for an action, check whether it ran "
+    "before trying again. Otherwise, try a more specific question or try again later."
+)
 
 
 class AgentErrorHandler:
     """Handles error processing and user-friendly message generation for OSCAR agent."""
-
-    @staticmethod
-    def is_session_expired_error(error: Exception) -> bool:
-        """
-        Check if the error indicates a session expiration.
-
-        Args:
-            error: The exception to check
-
-        Returns:
-            True if the error indicates session expiration
-        """
-        if isinstance(error, ClientError):
-            error_code = error.response['Error']['Code']
-            error_message = error.response['Error']['Message'].lower()
-
-            # Check for session-related errors using match-case
-            match error_code:
-                case 'ValidationException' | 'BadRequestException':
-                    session_keywords = ['session', 'expired', 'invalid']
-                    if any(keyword in error_message for keyword in session_keywords):
-                        return True
-                case _:
-                    pass
-
-        # Check error message for session-related keywords
-        error_str = str(error).lower()
-        session_keywords = ['session expired', 'invalid session', 'session not found', 'session timeout']
-        return any(keyword in error_str for keyword in session_keywords)
 
     @staticmethod
     def handle_agent_error(error: Exception, query: str) -> str:
@@ -60,31 +40,27 @@ class AgentErrorHandler:
         Returns:
             A user-friendly error message
         """
-        if isinstance(error, ClientError):
-            error_code = error.response['Error']['Code']
-
-            match error_code:
-                case 'AccessDeniedException' | 'accessDeniedException':
-                    return "I don't have permission to access that information. Please contact your administrator."
-                case 'ThrottlingException' | 'throttlingException':
-                    return "I'm currently experiencing high load. Please wait a moment and try again."
-                case 'ValidationException':
-                    return "There was an issue with your query format. Please try rephrasing your question."
-                case 'ResourceNotFoundException':
-                    return "The agent or knowledge base is not available. Please contact your administrator."
-                case 'ServiceUnavailableException' | 'InternalServerException':
-                    return "The service is temporarily unavailable. Please try again in a few minutes."
-                case _:
-                    # Fall through to general error handling
-                    pass
-
-        # Handle other error types
         match error:
-            case TimeoutError():
-                return "Your query is taking longer than expected. Please try a more specific question or try again later."
+            case RuntimeNotReadyError():
+                logger.warning("AgentCore runtime not ready: %s", error)
+                return UPGRADING_MESSAGE
+            case AgentRequestRejectedError():
+                logger.warning("AgentCore rejected the request: %s", error)
+                return "There was an issue with your query format. Please try rephrasing or shortening your question."
+            case ReadTimeoutError() | TimeoutError():
+                return TIMEOUT_MESSAGE
+            case ClientError():
+                match error.response['Error']['Code']:
+                    case 'AccessDeniedException':
+                        return "I don't have permission to access that information. Please contact your administrator."
+                    case 'ThrottlingException' | 'ServiceQuotaExceededException':
+                        return "I'm currently experiencing high load. Please wait a moment and try again."
+                    case 'ValidationException':
+                        return "There was an issue with your query format. Please try rephrasing your question."
+                    case 'ServiceUnavailableException' | 'InternalServerException' | 'RuntimeClientError':
+                        return "The service is temporarily unavailable. Please try again in a few minutes."
             case _ if 'throttl' in str(error).lower():
                 return "I'm currently experiencing high load. Please wait a moment and try again."
-            case _:
-                # Default case for unexpected errors
-                logger.error("Unexpected agent error: %s", error, exc_info=True)
-                return "I encountered an unexpected error. Please try again or contact support if this continues."
+
+        logger.error("Unexpected agent error: %s", error, exc_info=True)
+        return "I encountered an unexpected error. Please try again or contact support if this continues."

@@ -9,7 +9,7 @@
 Permissions stack for OSCAR CDK automation.
 
 This module defines IAM roles and policies for all OSCAR components including
-Bedrock agents, Lambda functions, API Gateway, and cross-account access.
+the AgentCore runtime, Lambda functions, API Gateway, and cross-account access.
 """
 
 from typing import Dict, List, Optional
@@ -39,7 +39,6 @@ class OscarPermissionsStack(Stack):
         self.policy_definitions = OscarPolicyDefinitions(self.account_id, self.aws_region, self.env_name)
 
         # Create core IAM roles
-        self.bedrock_agent_role = self._create_bedrock_agent_role()
         self.lambda_execution_roles = self._create_core_lambda_roles()
         self.api_gateway_role = self._create_api_gateway_role()
         self.alarm_notification_role = self._create_alarm_notification_role()
@@ -50,20 +49,31 @@ class OscarPermissionsStack(Stack):
         # Release notifier role
         self.release_notifier_role = self._create_release_notifier_role()
 
+        # AgentCore runtime role (the agents stack attaches its policies)
+        self.agentcore_runtime_role = self._create_agentcore_runtime_role()
+
         # Create agent roles
         self.agent_roles: Dict[str, iam.Role] = {}
         if agents:
             self.agent_roles = self._create_agent_roles(agents)
 
-    def _create_bedrock_agent_role(self) -> iam.Role:
-        role = iam.Role(
-            self, "BedrockAgentExecutionRole",
-            assumed_by=iam.ServicePrincipal("bedrock.amazonaws.com"),
-            description="Execution role for OSCAR Bedrock agents"
+    def _create_agentcore_runtime_role(self) -> iam.Role:
+        """Role the OSCAR AgentCore runtime runs as.
+
+        Its policies are attached in the agents stack, because they name resources created
+        after this stack: the guardrail, the tool Lambdas and the image repository.
+        """
+        return iam.Role(
+            self, "OscarAgentCoreRuntimeRole",
+            assumed_by=iam.ServicePrincipal(
+                "bedrock-agentcore.amazonaws.com",
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{self.region}:{self.account}:*"},
+                },
+            ),
+            description=f"Execution role for the OSCAR AgentCore runtime ({self.env_name})",
         )
-        for policy_statement in self.policy_definitions.get_bedrock_agent_policies():
-            role.add_to_policy(policy_statement)
-        return role
 
     def _create_core_lambda_roles(self) -> Dict[str, iam.Role]:
         """Create Lambda execution roles for core (non-agent) functions."""

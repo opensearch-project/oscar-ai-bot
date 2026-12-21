@@ -25,8 +25,6 @@ from aws_cdk import aws_logs as logs
 from aws_cdk.aws_lambda_python_alpha import PythonFunction
 from constructs import Construct
 
-from .bedrock_agent_details import get_ssm_param_paths
-
 logger = logging.getLogger(__name__)
 
 
@@ -48,6 +46,11 @@ class OscarLambdaStack(Stack):
     @classmethod
     def get_github_webhook_handler_function_name(cls, env: str) -> str:
         return f"{cls.GITHUB_WEBHOOK_HANDLER_LAMBDA_FUNCTION_NAME}-{env}"
+
+    @classmethod
+    def get_agentcore_runtime_arn_param_path(cls, env: str) -> str:
+        """SSM parameter the Slack bot reads the AgentCore runtime ARN from."""
+        return f"/oscar/{env}/agentcore/runtime-arn"
 
     def __init__(
         self,
@@ -132,12 +135,6 @@ class OscarLambdaStack(Stack):
             layers=[self.shared_layer],
         )
         function.add_permission(
-            "AllowBedrockInvoke",
-            principal=iam.ServicePrincipal("bedrock.amazonaws.com"),
-            action="lambda:InvokeFunction",
-            source_account=self.account,
-        )
-        function.add_permission(
             "SelfInvoke",
             principal=iam.ServicePrincipal("lambda.amazonaws.com"),
             action="lambda:InvokeFunction",
@@ -163,12 +160,6 @@ class OscarLambdaStack(Stack):
             description="Communication handler for OSCAR Bedrock action groups",
             reserved_concurrent_executions=20,
             layers=[self.shared_layer],
-        )
-        function.add_permission(
-            "AllowBedrockInvoke",
-            principal=iam.ServicePrincipal("bedrock.amazonaws.com"),
-            action="lambda:InvokeFunction",
-            source_account=self.account,
         )
         self.lambda_functions[self.get_communication_handler_lambda_function_name(self.env_name)] = function
 
@@ -607,12 +598,6 @@ class OscarLambdaStack(Stack):
 
             construct_id = agent.name.replace("-", " ").title().replace(" ", "") + "Lambda"
             function = PythonFunction(self, construct_id, **kwargs)
-            function.add_permission(
-                "AllowBedrockInvoke",
-                principal=iam.ServicePrincipal("bedrock.amazonaws.com"),
-                action="lambda:InvokeFunction",
-                source_account=self.account,
-            )
 
             self.lambda_functions[agent.name] = function
             created_entries[config.entry] = function
@@ -626,7 +611,7 @@ class OscarLambdaStack(Stack):
 
     # Keys to pass through from .env to Lambda (if set). Lambda config.py has its own defaults.
     _AGENT_ENV_KEYS = [
-        "ENABLE_DM", "ENABLE_2PR", "CONTEXT_TTL", "AGENT_TIMEOUT", "AGENT_MAX_RETRIES",
+        "ENABLE_DM", "ENABLE_2PR", "CONTEXT_TTL",
         "HOURGLASS_THRESHOLD_SECONDS", "TIMEOUT_THRESHOLD_SECONDS",
         "MAX_WORKERS", "MAX_ACTIVE_QUERIES", "MONITOR_INTERVAL_SECONDS",
         "SLACK_HANDLER_THREAD_NAME_PREFIX",
@@ -641,7 +626,7 @@ class OscarLambdaStack(Stack):
 
     _COMM_HANDLER_ENV_KEYS = [
         "ENABLE_2PR", "CONTEXT_TTL", "BEDROCK_RESPONSE_MESSAGE_VERSION", "CHANNEL_MAPPINGS",
-        "CHANNEL_ID_PATTERN", "CHANNEL_REF_PATTERN", "MESSAGE_TIMEOUT", "LOG_LEVEL",
+        "CHANNEL_ID_PATTERN", "CHANNEL_REF_PATTERN",
     ]
 
     @staticmethod
@@ -650,16 +635,11 @@ class OscarLambdaStack(Stack):
         return {k: os.environ[k] for k in keys if k in os.environ}
 
     def _get_main_agent_environment_variables(self) -> Dict[str, str]:
-        params = get_ssm_param_paths(self.env_name)
         env = self._passthrough_env(self._AGENT_ENV_KEYS)
         env.update({
             "CENTRAL_SECRET_NAME": self.secrets_stack.central_env_secret.secret_name,
             "CONTEXT_TABLE_NAME": self.storage_stack.context_table_name,
-            "OSCAR_PRIVILEGED_BEDROCK_AGENT_ID_PARAM_PATH": params["supervisor_agent_id"],
-            "OSCAR_PRIVILEGED_BEDROCK_AGENT_ALIAS_PARAM_PATH": params["supervisor_agent_alias"],
-            "OSCAR_LIMITED_BEDROCK_AGENT_ID_PARAM_PATH": params["limited_supervisor_agent_id"],
-            "OSCAR_LIMITED_BEDROCK_AGENT_ALIAS_PARAM_PATH": params["limited_supervisor_agent_alias"],
-            "AWS_ACCOUNT_ID": os.environ.get("AWS_ACCOUNT_ID") or os.environ.get("CDK_DEFAULT_ACCOUNT", ""),
+            "OSCAR_AGENTCORE_RUNTIME_ARN_PARAM_PATH": self.get_agentcore_runtime_arn_param_path(self.env_name),
         })
         if self.storage_stack.identity_table:
             env["ENVIRONMENT"] = self.env_name

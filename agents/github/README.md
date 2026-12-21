@@ -11,7 +11,7 @@ User in Slack
 Supervisor Agent → routes to GitHub-Specialist
     │
     ▼
-Bedrock Agent (GitHub-Specialist)
+GitHub-Specialist (AgentCore runtime)
     │
     ├─ githubReadOperations   (6 functions)
     └─ githubWriteOperations  (6 functions)

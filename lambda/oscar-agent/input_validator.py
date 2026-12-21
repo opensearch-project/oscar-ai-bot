@@ -6,7 +6,7 @@
 Input validation and sanitization for OSCAR Agent.
 
 Defends against prompt injection, oversized payloads, and malicious input
-before queries reach the Bedrock agent.
+before queries reach the AgentCore runtime.
 """
 
 import logging

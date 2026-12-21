@@ -9,14 +9,14 @@
 """
 Enhanced OSCAR Agent Integration Module.
 
-This module provides the core Bedrock agent interface for OSCAR (OpenSearch
+This module provides the core AgentCore runtime interface for OSCAR (OpenSearch
 Conversational Automation for Release). It handles agent invocation, session
 management, error handling, response processing, and coordinates between
 knowledge base queries and metrics analysis.
 
 Classes:
     OSCARAgentInterface: Abstract base class for agent implementations
-    EnhancedBedrockOSCARAgent: Enhanced Bedrock agent with knowledge base + metrics coordination
+    EnhancedBedrockOSCARAgent: Client for the OSCAR AgentCore runtime
 Functions:
     get_oscar_agent: Factory function to get Enhanced OSCAR agent implementation
 """

@@ -7,7 +7,6 @@ import os
 
 from agents.base_agent import (LambdaConfig, MonitoringConfig, OscarAgent,
                                SecretConfig)
-from agents.jenkins.action_groups import get_action_groups
 from agents.jenkins.iam_policies import get_policies
 from agents.jenkins.instructions import (AGENT_INSTRUCTION,
                                          COLLABORATOR_INSTRUCTION)
@@ -37,9 +36,6 @@ class JenkinsAgent(OscarAgent):
 
     def get_iam_policies(self, account_id, region, env):
         return get_policies(account_id, region, env)
-
-    def get_action_groups(self, lambda_arn):
-        return get_action_groups(lambda_arn)
 
     def get_agent_instruction(self):
         return AGENT_INSTRUCTION

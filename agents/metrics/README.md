@@ -35,7 +35,7 @@ Metrics Lambda
 2. **Index Routing** — Incoming queries are classified by keyword matching ('build', 'test', 'integration', 'release', 'readiness') to determine the target index and agentic pipeline.
 3. **Query Enhancement** — The version and any explicit filters (components, status, platform, architecture) are appended to the natural language query.
 4. **Agentic Search** — The enhanced query is sent to OpenSearch with a search pipeline parameter. The flow agent on the cluster translates the natural language to DSL and executes the query.
-5. **Data Processing** — Results are deduplicated, aggregated, and summarized before being returned to the Bedrock agent.
+5. **Data Processing** — Results are deduplicated, aggregated, and summarized before being returned to the Metrics specialist.
 
 ## Agentic Pipeline Prerequisites
 
