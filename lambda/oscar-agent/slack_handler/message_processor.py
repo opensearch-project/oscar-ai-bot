@@ -63,6 +63,14 @@ class MessageProcessor:
 
     def _enrich_user_attrs(self, attrs: dict, user_id: str, prefix: str) -> None:
         """Add admin, github_handle, is_maintainer, and tier for a user."""
+        if user_id.startswith("github:"):
+            github_handle = user_id[len("github:"):]
+            attrs[f'{prefix}_is_admin'] = "False"
+            attrs[f'{prefix}_github_handle'] = github_handle
+            attrs[f'{prefix}_is_maintainer'] = "False"
+            attrs[f'{prefix}_tier'] = derive_tier(False, False)
+            return
+
         is_admin = self.is_fully_authorized_user(user_id)
         attrs[f'{prefix}_is_admin'] = str(is_admin)
 
@@ -552,8 +560,11 @@ class MessageProcessor:
                     )
                 elif not getattr(self, '_had_pending', False):
                     # No pending state existed — first-time rejection.
-                    # Record the current user as requester.
-                    self.storage.set_pending_approval_requester(thread_key, user_id)
+                    # Preserve the external requester identity when present
+                    # so the pending state stays correct for subsequent
+                    # approval attempts in the same thread.
+                    self.storage.set_pending_approval_requester(
+                        thread_key, external_requester or user_id)
             elif confirmation_required:
                 # Only overwrite an existing requester if the current user is
                 # authorized. This prevents a non-authorized user providing

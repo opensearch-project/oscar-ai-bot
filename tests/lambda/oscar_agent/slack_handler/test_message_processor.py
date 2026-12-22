@@ -536,6 +536,16 @@ class TestExternalRequesterIdentity:
         assert "approver_user_id" not in attrs
         assert "external_requester" not in attrs
 
+    def test_github_prefix_handle_extracted_without_dynamo(self):
+        storage = Mock()
+        storage.get_context.return_value = {"session_id": "s1"}
+        mp = _make_processor(storage=storage)
+        mp._get_identity_record = Mock(return_value={})
+        attrs = mp._build_identity_attributes("key", "U_SLACK", "github:gaiksaya")
+        assert attrs["requester_github_handle"] == "gaiksaya"
+        for call in mp._get_identity_record.call_args_list:
+            assert not call[0][0].startswith("github:")
+
 
 class TestProcessMessage:
 
@@ -1036,6 +1046,24 @@ class TestApprovalRejectionTraceDetection:
         storage.set_pending_approval_requester.assert_called_once_with(
             'C_ALLOWED_tts', 'U_ORIGINAL_REQ', expires_at=original_expires,
         )
+
+    def test_trace_rejection_stores_external_requester_not_slack_user(self):
+        """First-time trace rejection must store the github: ID, not the Slack user."""
+        storage = Mock()
+        storage.get_context.return_value = {'session_id': 'sess1', 'history': []}
+        storage.get_context_for_query.return_value = ''
+        timeout_handler = Mock()
+        timeout_handler.query_agent_with_timeout.return_value = (
+            'SECURITY ERROR: Self-approval. [CONFIRMATION_REQUIRED]', 'sess2', True,
+        )
+        mp = _make_processor(
+            storage=storage, reaction_manager=Mock(), timeout_handler=timeout_handler,
+        )
+        mp._has_identity_mapping = Mock(return_value=True)
+        mp._get_identity_record = Mock(return_value={"github_handle": "gh-author", "is_org_maintainer": False})
+        mp._fetch_thread_parent_context = Mock(return_value=("context", "gh-author"))
+        mp.process_message('C_ALLOWED', 'tts', 'U_SAYALI', '<@BOT> yes', Mock(), message_ts='mts')
+        assert storage.set_pending_approval_requester.call_args[0][1] == 'github:gh-author'
 
     def test_trace_signal_handles_dropped_marker(self):
         """When the LLM drops the marker entirely but the trace caught it,
